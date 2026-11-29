@@ -630,7 +630,7 @@ export function hangulSearch(query, names) {
 }
 // 입력칸 자동완성: 후보 목록이 아래에 뜨고 첫 후보가 선택됨.
 // Tab = 선택 후 다음 칸으로, Enter = 선택 후 onEnter, ↑↓ = 후보 이동, Esc = 닫기. 후보에 없으면 친 그대로 둠.
-export function setupAutocomplete(input, getNames, { onEnter } = {}) {
+export function setupAutocomplete(input, getNames, { onEnter, alias } = {}) {
   const box = document.createElement('div');
   box.className = 'ac-box'; box.hidden = true;
   input.parentElement.style.position = 'relative';
@@ -638,9 +638,13 @@ export function setupAutocomplete(input, getNames, { onEnter } = {}) {
   let items = [], idx = 0, lastEnter = 0;
   const paint = () => {
     box.hidden = !items.length;
-    box.innerHTML = items.map((n, i) => `<div class="ac-item${i === idx ? ' on' : ''}" data-i="${i}">${esc(n)}</div>`).join('');
+    box.innerHTML = items.map((n, i) => `<div class="ac-item${i === idx ? ' on' : ''}" data-i="${i}">${esc(n)}${alias && alias(n) ? ` <span class="ac-al">${esc(alias(n))}</span>` : ''}</div>`).join('');
   };
-  const update = () => { items = hangulSearch(input.value, getNames()); idx = 0; paint(); };
+  const update = () => {
+    const q = input.value.trim().toLowerCase();
+    const byAlias = alias && /^[a-z]+$/.test(q) ? getNames().filter((n) => (alias(n) || '').toLowerCase().startsWith(q)) : [];
+    items = [...new Set([...byAlias, ...hangulSearch(input.value, getNames())])]; idx = 0; paint();
+  };
   const accept = () => {
     const pick = items[idx]; items = []; paint();
     if (pick) setTimeout(() => { input.value = pick; }, 0);  // 한글 조합이 끝난 뒤 값 바꿈
@@ -665,7 +669,16 @@ export function setupAutocomplete(input, getNames, { onEnter } = {}) {
 }
 
 // 카드에 보이는 수의사 이름 (config vetShort, 없으면 입력 그대로)
-export const vetLabel = (name) => { const n = String(name || '').trim(); return (SETTINGS.vetShort || {})[n] || n; };
+const capWord = (s) => s.replace(/[A-Za-z]+/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+// 'JOON'·'joon'·'김형준' → '김형준' (영문 표시 이름을 직접 쳐도 같은 수의사로)
+export function vetCanonical(name) {
+  const n = String(name || '').trim(), map = SETTINGS.vetShort || {};
+  if (map[n]) return n;
+  const hit = Object.keys(map).find((k) => map[k].toLowerCase() === n.toLowerCase());
+  return hit || n;
+}
+// 표시: 목록에 있으면 영문 표시 이름(첫 글자만 대문자), 없으면 입력 그대로 (영문이면 첫 글자만 대문자)
+export const vetLabel = (name) => { const n = vetCanonical(name); return capWord((SETTINGS.vetShort || {})[n] || n); };
 export const vetTag = (p) => (p && p.vet && !isSilent(p) ? `<span class="vet">🩺 ${esc(vetLabel(p.vet))}</span>` : '');
 
 // ── 카드 격자 ───────────────────────────────
@@ -765,17 +778,33 @@ export function setupRefresh(btn) {
       return texts.join('\u0000');
     } catch { return null; }
   };
-  let base = null;
+  let base = null, pending = false, lastInput = 0;
+  ['keydown', 'pointerdown', 'input'].forEach((ev) => document.addEventListener(ev, () => { lastInput = Date.now(); }, true));
+  // 입력 중이거나 확인 창·통화 완료 칸이 열려 있으면 끝날 때까지 기다렸다가 새로고침
+  const busy = () => {
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.value) return true;
+    if (document.querySelector('.confirm-bg, .cc-form')) return true;
+    return Date.now() - lastInput < 20000;
+  };
+  const tryReload = () => {
+    if (busy()) { setTimeout(tryReload, 5000); return; }
+    toast('새 버전으로 업데이트합니다…', { ms: 2000 });
+    setTimeout(() => location.reload(), 1500);
+  };
   snap().then((t) => { base = t; });
   setInterval(async () => {
+    if (pending) return;
     if (base == null) { base = await snap(); return; }
     const now = await snap();
     if (now != null && now !== base) {
+      pending = true;
       btn.classList.add('update');
-      btn.textContent = '⟳ 새 버전 · 새로고침';
-      btn.title = '프로그램이 수정되었습니다. 눌러서 새로 불러오세요.';
+      btn.textContent = '⟳ 새 버전 · 곧 자동 새로고침';
+      btn.title = '프로그램이 수정되었습니다. 입력 중이 아니면 자동으로 새로 불러옵니다.';
+      tryReload();
     }
-  }, 3 * 60 * 1000);
+  }, 60 * 1000);
 }
 
 // 확인 창 (화면 안에 띄움). 확인 → true, 취소/바깥 클릭/Esc → false
