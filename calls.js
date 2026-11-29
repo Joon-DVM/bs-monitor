@@ -151,7 +151,7 @@ export function setupCalls({ store, mount }) {
       .sort((a, b) => ((docOrder.indexOf(a[0]) + 1 || 99) - (docOrder.indexOf(b[0]) + 1 || 99)) || a[0].localeCompare(b[0], 'ko'))
       .map(([k, n]) => `<span class="vet">${esc(k)} ${n}건</span>`).join('');
     mount.innerHTML = `<div class="calls${open.length ? ' pending' : ''}">
-      <div class="calls-h"><b>📞 플로우 통화 요청</b> <span class="calls-n">${open.length}건</span>
+      <div class="calls-h"><b>📞 플로우 통화 요청</b>
         ${byDocHtml ? `<span class="calls-by">${byDocHtml}</span>` : ''}
         ${syncError ? `<span class="calls-err" title="${esc(syncError)}">⚠ 플로우 연결 오류: ${esc(syncError)}</span>` : ''}
         <span class="cc-sp"></span>
