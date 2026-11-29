@@ -1,7 +1,7 @@
 // BS 보호자 모니터 — 플로우 '통화요청방' 연동 패널 (리셉션·의국 공용)
 //  · 플로우 → 여기: 통화요청방의 새 요청을 주기적으로 가져와 카드로 표시
 //  · 여기 → 플로우: [통화 완료] + 처리자(필수) + 메모 → 'BS모니터' 봇이 통화요청방에 완료 메시지 작성
-import { SETTINGS, Sound, NOW, esc, fmtHM, fmtElapsed, toast, desktopNotify, parseCallMessage } from './common.js';
+import { SETTINGS, Sound, NOW, esc, fmtHM, fmtElapsed, toast, desktopNotify, parseCallMessage, vetLabel } from './common.js';
 
 const STAFF_KEY = 'bsm.callStaff';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -143,8 +143,16 @@ export function setupCalls({ store, mount }) {
     const fresh = open.filter((c) => nowL - (seenAt.get(c.id) || 0) < SHOW_NEW_MS).sort((a, b) => (seenAt.get(b.id) - seenAt.get(a.id)) || (b.at - a.at))[0];
     if (!open.length) showOpen = false;
     const shown = showOpen ? open : open.filter((c) => c === fresh || c.id === formId);
+    // 미완료 요청을 담당자별로 세어 진료 카드의 수의사 배지와 같은 모양으로 (예: Joon 1건 · Jo 2건)
+    const byDoc = new Map();
+    for (const c of open) { const k = c.doctor ? vetLabel(shortName(c.doctor)) : '담당 미지정'; byDoc.set(k, (byDoc.get(k) || 0) + 1); }
+    const docOrder = (SETTINGS.vets || []).map((n) => vetLabel(n));
+    const byDocHtml = [...byDoc.entries()]
+      .sort((a, b) => ((docOrder.indexOf(a[0]) + 1 || 99) - (docOrder.indexOf(b[0]) + 1 || 99)) || a[0].localeCompare(b[0], 'ko'))
+      .map(([k, n]) => `<span class="vet">${esc(k)} ${n}건</span>`).join('');
     mount.innerHTML = `<div class="calls${open.length ? ' pending' : ''}">
       <div class="calls-h"><b>📞 플로우 통화 요청</b> <span class="calls-n">${open.length}건</span>
+        ${byDocHtml ? `<span class="calls-by">${byDocHtml}</span>` : ''}
         ${syncError ? `<span class="calls-err" title="${esc(syncError)}">⚠ 플로우 연결 오류: ${esc(syncError)}</span>` : ''}
         <span class="cc-sp"></span>
         ${open.length ? `<button class="btn calls-tg calls-open-tg" data-cact="toggleOpen">미완료 통화요청 ${open.length}건 ${showOpen ? '숨기기' : '보기'}</button>` : ''}

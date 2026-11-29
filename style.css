@@ -80,6 +80,8 @@ body.dark .calls.pending { animation-name: callsBlinkDark; }
   50%      { border-color: #9a3412; background-color: var(--card); box-shadow: 0 0 0 0 rgba(249,115,22,0), 0 0 0 0 rgba(249,115,22,0); }
 }
 .calls-open-tg { font-weight: 900; }
+.calls-by { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.calls-by .vet { margin-left: 0 !important; vertical-align: 0 !important; }
 .calls-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .calls-h b { font-size: 16px; }
 .calls-n { background: #0ea5e9; color: #fff; font-weight: 800; border-radius: 999px; padding: 1px 10px; font-size: 13px; }
