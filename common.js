@@ -707,6 +707,9 @@ export function fitCards(grid, base) {
   });
   const val = need + 'px';
   if (grid.style.getPropertyValue('--cardmin') !== val) grid.style.setProperty('--cardmin', val);
+  // 한 줄에 카드 1장(세로로 긴 창)이면 표시 → 원장님 카드(맨 앞) 줄은 내용 높이만큼만 (CSS .onecol)
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length;
+  grid.classList.toggle('onecol', cols <= 1);
 }
 
 // ── 매일 자정 정리 ─────────────────────────

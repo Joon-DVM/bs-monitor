@@ -39,6 +39,8 @@
   .sidewrap .pinwrap { flex: 0 0 auto; display: flex; flex-direction: column; gap: 14px; width: max-content; max-width: 320px; }
   .sidewrap .cards { flex: 1 1 0; min-width: 0; }
   @media (max-width: 700px) { .sidewrap { flex-direction: column; align-items: stretch; } .sidewrap .pinwrap { width: auto; max-width: none; } }
+  /* 세로로 긴 창(한 줄 1장): 맨 앞 원장님 카드 줄만 내용 높이, 나머지는 같은 높이 */
+  .cards.onecol:has(> .pc.pinned:first-child) { grid-template-rows: auto; }
   .pc.meeting { border: 3px solid #ef4444; animation: heldBlink 1s infinite; }
   .pc { background: var(--card); border: 1.5px solid var(--line); border-radius: 18px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
   .pc.unack { border: 2px solid #ef4444; animation: pulse 1.3s infinite; }
