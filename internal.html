@@ -248,7 +248,7 @@ function render() {
       </div>
     </div>`;
   };
-  $('cards').innerHTML = list.length ? gridHtml(list, cardHtml, 'cards', { side: true }) : `<div class="empty">현재 원내 보호자가 없습니다.<br>리셉션에서 환자를 추가하면 여기에 알림과 함께 표시됩니다.</div>`;
+  $('cards').innerHTML = list.length ? gridHtml(list, cardHtml, 'cards', { inline: true }) : `<div class="empty">현재 원내 보호자가 없습니다.<br>리셉션에서 환자를 추가하면 여기에 알림과 함께 표시됩니다.</div>`;
 
   tick();
 }

@@ -54,6 +54,9 @@ export const SETTINGS = {
 
   // 리셉션 '수의사' 칸 자동완성 후보 (성·초성만 쳐도 찾음: '김', 'ㄱㅎ', '형' 등)
   vets: ['김형준', '조문주', '송애라', '유수민', '정소연'],
+  // 리셉션 [삭제]: 내원 등록 후 deleteWindowMin 분이 지나면 못 지움. 아래 관리자 계정은 언제든 지울 수 있음
+  deleteWindowMin: 5,
+  deleteAdmins: ['dvmppiru@gmail.com'],
   // 카드에 보이는 수의사 표시 이름 (대소문자 그대로). 여기에 없는 이름은 입력한 그대로 표시
   vetShort: { '김형준': 'Joon', '조문주': 'Jo', '송애라': 'Song', '유수민': 'Yu', '정소연': 'So' },
 

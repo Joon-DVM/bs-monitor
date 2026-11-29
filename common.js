@@ -679,12 +679,14 @@ export function vetCanonical(name) {
 }
 // 표시: 목록에 있으면 영문 표시 이름(첫 글자만 대문자), 없으면 입력 그대로 (영문이면 첫 글자만 대문자)
 export const vetLabel = (name) => { const n = vetCanonical(name); return capWord((SETTINGS.vetShort || {})[n] || n); };
-export const vetTag = (p) => (p && p.vet && !isSilent(p) ? `<span class="vet">🩺 ${esc(vetLabel(p.vet))}</span>` : '');
+export const vetTag = (p) => (p && p.vet && !isSilent(p) ? `<span class="vet">${esc(vetLabel(p.vet))}</span>` : '');
 
 // ── 카드 격자 ───────────────────────────────
 // 원장님 카드는 격자 밖 맨 위에 한 줄 전체, 나머지는 같은 너비·같은 높이의 격자
 // side: true 이면 원장님 카드를 왼쪽에 최소 너비로 두고 나머지 격자를 그 오른쪽에 (의국)
-export function gridHtml(list, cardHtml, gridClass, { side = false } = {}) {
+// inline: true 이면 원장님 카드도 같은 격자 맨 앞에 다른 카드와 같은 크기로 (의국)
+export function gridHtml(list, cardHtml, gridClass, { side = false, inline = false } = {}) {
+  if (inline) return list.length ? `<div class="${gridClass}">${[...list.filter(isSilent), ...list.filter((p) => !isSilent(p))].map(cardHtml).join('')}</div>` : '';
   const pinned = list.filter(isSilent), rest = list.filter((p) => !isSilent(p));
   const pin = pinned.length ? `<div class="pinwrap">${pinned.map(cardHtml).join('')}</div>` : '';
   const grid = rest.length ? `<div class="${gridClass}">${rest.map(cardHtml).join('')}</div>` : '';

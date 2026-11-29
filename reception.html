@@ -19,6 +19,7 @@
   .ac-item { padding: 10px 14px; font-size: 16px; font-weight: 700; color: #1e293b; cursor: pointer; }
   .ac-item.on { background: #e0e7ff; color: #312e81; }
   .nm .vet { display: inline-block; white-space: nowrap; margin-left: 10px; font-size: 15px; font-weight: 900; color: #1e40af; background: #dbeafe; border: 1.5px solid #93c5fd; border-radius: 9px; padding: 2px 10px; vertical-align: 2px; letter-spacing: 0; }
+  .sbtn.del.blocked { opacity: .45; }
   .ac-al { margin-left: 6px; font-size: 13px; font-weight: 800; color: #1e40af; }
   .inp { height: 46px; border: 1.5px solid var(--btn-line); border-radius: 12px; padding: 0 14px; font-size: 16px; background: #fff; color: var(--text); width: 200px; outline: none; }
   .inp:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59,95,158,.15); }
@@ -173,7 +174,7 @@ import { setupCalls } from './calls.js';
 
 const $ = (id) => document.getElementById(id);
 const TITLE = 'BS 보호자 모니터 (리셉션)';
-let store, patients = {}, prev = null, selected = null;
+let store, patients = {}, prev = null, selected = null, userEmail = '';
 const callAlarm = new RepeatingAlarm('call');
 setupRefresh(document.getElementById('btnRefresh'));
 
@@ -189,6 +190,7 @@ try {
 
 if (store.auth) {
   const user = await loginScreen(store, TITLE);
+  userEmail = (user.email || '').toLowerCase();
   $('who').textContent = user.email || '';
   $('btnLogout').hidden = false;
   $('btnLogout').onclick = () => store.auth.signOut().then(() => location.reload());
@@ -264,9 +266,19 @@ function setShowDone(v) {
 }
 $('btnShowDone').onclick = () => setShowDone(!showDone);
 
+// 삭제 제한: 관리자 계정은 언제든, 그 외에는 내원 등록 후 5분 안 + 귀가 아닌 환자만
+const isDeleteAdmin = () => (SETTINGS.deleteAdmins || []).map((e) => e.toLowerCase()).includes(userEmail);
+function deleteBlock(p) {
+  if (!p || isDeleteAdmin()) return '';
+  if (p.status === '귀가') return '귀가 기록은 지울 수 없습니다 — 매일 자정에 자동으로 정리됩니다';
+  const win = (SETTINGS.deleteWindowMin || 5) * 60000;
+  if (store.now() - (p.createdAt || 0) > win) return `내원 ${SETTINGS.deleteWindowMin || 5}분이 경과하면 삭제할 수 없습니다.`;
+  return '';
+}
 async function doDelete(id) {
   const p = patients[id]; if (!p) return;
-  if (p.status === '귀가') { toast('귀가 기록은 지울 수 없습니다 — 매일 자정에 자동으로 정리됩니다'); return; }
+  const why = deleteBlock(p);
+  if (why) { toast(why); return; }
   if (!(await confirmDialog({ title: `${displayName(p)} 기록 삭제`, message: DELETE_WARNING }))) return;
   const snap = JSON.parse(JSON.stringify(p));
   await store.remove(id);
@@ -345,8 +357,13 @@ function render() {
     : `<span class="muted">[아래 목록에서 환자를 선택한 뒤 상태 버튼을 누르세요]</span>`;
   document.querySelectorAll('#statusBtns .sbtn').forEach((b) => {
     // 귀가 기록은 지울 수 없음 (매일 자정 자동 정리)
-    b.disabled = !sp || (!!b.dataset.del && sp.status === '귀가');
-    if (b.dataset.del) b.title = sp && sp.status === '귀가' ? '귀가 기록은 매일 자정에 자동으로 정리됩니다' : '잘못 등록한 환자만 지워 주세요';
+    b.disabled = !sp;
+    if (b.dataset.del) {
+      // 지울 수 없을 때도 누르면 이유가 뜨도록 버튼은 살려 두고 흐리게만
+      const why = sp ? deleteBlock(sp) : '';
+      b.classList.toggle('blocked', !!why);
+      b.title = why || '잘못 등록한 환자만 지워 주세요';
+    }
     b.classList.toggle('cur', !!sp && b.dataset.s === sp.status);
     if (sp && b.dataset.s === sp.status) b.setAttribute('style', badgeStyle(sp.status)); else b.removeAttribute('style');
   });
