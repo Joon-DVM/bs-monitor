@@ -376,6 +376,44 @@ export function parseFlowTime(s) {
   const m = String(s || '').match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);
   return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : (Date.parse(s) || 0);
 }
+// ── 예약 통화 (내일·지정 날짜) ───────────────
+// 머리줄 <내일 …> <모레 …> <12/3 …> <12월 3일 …>, 또는 요청·메모에 '내일 (통화·전화·연락)요청', '12/3 통화' 처럼
+// 통화 관련 말과 함께 쓴 앞으로의 날짜 → 그날 오전 9시(CALL_DUE_HOUR)에 알림
+export const CALL_DUE_HOUR = 9;
+const CALL_WORD = '(?:통화|전화|연락|콜)';
+function resolveMD(base, m, d) {
+  const b = new Date(base);
+  let t = new Date(b.getFullYear(), m - 1, d);
+  if (t.getMonth() !== m - 1) return null;
+  const today0 = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
+  if (t.getTime() <= today0) {  // 연말에 1~2월을 쓰면 다음 해
+    const next = new Date(b.getFullYear() + 1, m - 1, d);
+    if (next.getTime() - today0 < 120 * 86400000) t = next; else return null;
+  }
+  return t;
+}
+function addDays(base, n) { const b = new Date(base); return new Date(b.getFullYear(), b.getMonth(), b.getDate() + n); }
+const MD_RE = /(\d{1,2})\s*(?:\/|월\s*)(\d{1,2})\s*일?/;
+export function detectCallDue(header, text, base) {
+  let day = null;
+  const h = String(header || '');
+  if (/내일/.test(h)) day = addDays(base, 1);
+  else if (/모레/.test(h)) day = addDays(base, 2);
+  else { const m = h.match(MD_RE); if (m) day = resolveMD(base, +m[1], +m[2]); }
+  if (!day) {
+    const t = String(text || '');
+    if (new RegExp(`내일\\s*${CALL_WORD}?\\s*요청|내일\\s*${CALL_WORD}`).test(t)) day = addDays(base, 1);
+    else if (new RegExp(`모레\\s*${CALL_WORD}?\\s*요청|모레\\s*${CALL_WORD}`).test(t)) day = addDays(base, 2);
+    else {
+      const m = t.match(new RegExp(`(\\d{1,2})\\s*(?:\\/|월\\s*)(\\d{1,2})\\s*일?\\s*(?:에|중|오전|오후)?\\s*(?:${CALL_WORD}|요청)`));
+      if (m) day = resolveMD(base, +m[1], +m[2]);
+    }
+  }
+  if (!day) return 0;
+  day.setHours(CALL_DUE_HOUR, 0, 0, 0);
+  return day.getTime() > base ? day.getTime() : 0;
+}
+
 export function parseCallMessage(msg) {
   const text = String(msg.text || '');
   if (/^\s*(✅|↪|\[BS모니터\])/.test(text) || msg.sender === 'BS모니터') return [];
@@ -394,11 +432,15 @@ export function parseCallMessage(msg) {
     if (k >= 0) { doctor = rest.slice(k + 1).trim(); rest = rest.slice(0, k).trim(); }
     lastReq = {
       owner: m[2].trim(), pet: m[3].trim(), phone: (m[4] || '').trim(), reason: rest, doctor,
-      inpatient: !!m[1], tomorrow: /내일/.test(header), note: '',
+      inpatient: !!m[1], tomorrow: /내일/.test(header), note: '', _header: header,
     };
     out.push(lastReq);
   });
-  return out.map((r, i) => ({ ...r, id: msg.id + (i ? '_' + i : ''), msgId: msg.id, sender: msg.sender || '', at: parseFlowTime(msg.at) }));
+  const at = parseFlowTime(msg.at);
+  return out.map(({ _header, ...r }, i) => {
+    const dueAt = detectCallDue(_header, `${r.reason}\n${r.note}`, at);
+    return { ...r, dueAt, tomorrow: r.tomorrow || (!!dueAt && new Date(dueAt).toDateString() === addDays(at, 1).toDateString()), id: msg.id + (i ? '_' + i : ''), msgId: msg.id, sender: msg.sender || '', at };
+  });
 }
 
 // 조용한 내원 (config.js silentNames): 알림·경과 시간 표시 안 함

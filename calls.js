@@ -1,7 +1,7 @@
 // BS 보호자 모니터 — 플로우 '통화요청방' 연동 패널 (리셉션·의국 공용)
 //  · 플로우 → 여기: 통화요청방의 새 요청을 주기적으로 가져와 카드로 표시
 //  · 여기 → 플로우: [통화 완료] + 처리자(필수) + 메모 → 'BS모니터' 봇이 통화요청방에 완료 메시지 작성
-import { SETTINGS, Sound, NOW, esc, fmtHM, fmtElapsed, toast, desktopNotify, parseCallMessage, vetLabel } from './common.js';
+import { SETTINGS, Sound, NOW, esc, fmtHM, fmtElapsed, toast, desktopNotify, parseCallMessage, vetLabel, CALL_DUE_HOUR } from './common.js';
 
 const STAFF_KEY = 'bsm.callStaff';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -30,7 +30,16 @@ export function completionText(c, who, memo) {
 
 // 통화요청 인식 방식을 고치면 이 번호를 올림 → 새로고침 안 한 예전 화면이 확인 담당을 차지해도
 // 새 화면이 따로 확인함 (예전 화면은 예전 방식대로 계속 확인, 같은 요청은 한 번만 저장됨)
-const FLOW_LEASE = 'flowSync_p2';
+const FLOW_LEASE = 'flowSync_p3';
+
+// 예약 통화의 알림 시각: 저장된 dueAt, 없으면(예전 기록) '내일 요청'은 접수 다음 날 오전 9시
+export function callDue(c) {
+  if (c.dueAt) return c.dueAt;
+  if (!c.tomorrow) return 0;
+  const d = new Date(c.at); d.setDate(d.getDate() + 1); d.setHours(CALL_DUE_HOUR, 0, 0, 0);
+  return d.getTime();
+}
+const fmtMD = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
 
 export function setupCalls({ store, mount }) {
   if (!mount) return;
@@ -38,6 +47,30 @@ export function setupCalls({ store, mount }) {
   // 새 요청은 SHOW_NEW_MS(10분) 동안만 펼쳐 보이고(가장 최근 1건), 그 뒤엔 접힘 → [미완료 통화요청 n건 보기]
   const SHOW_NEW_MS = 10 * 60 * 1000;
   const seenAt = new Map();  // 이 화면에서 처음 본 시각 (화면을 켤 때 이미 있던 요청은 0 = 접힌 상태)
+  // 예약 통화: 알림 시각이 되면 새 요청처럼 띵 + 10분 펼침 + 깜빡임. 다른 PC가 먼저 울렸어도 90초 안이면 이 PC도 울림,
+  // 그 뒤에 켠(새로고침한) 화면은 다시 울리지 않음 (dueAlertedAt)
+  const dueFired = new Set();
+  const isScheduled = (c, now = store.now()) => callDue(c) > now;
+  function checkDue() {
+    const now = store.now();
+    for (const [id, c] of Object.entries(calls)) {
+      if (!c || c.status !== 'open' || dueFired.has(id)) continue;
+      const due = callDue(c);
+      if (!due || due > now) continue;
+      dueFired.add(id);
+      if (now - due > 2 * 3600 * 1000) continue;                 // 2시간 넘게 지난 예약은 조용히
+      if (c.dueAlertedAt && now - c.dueAlertedAt > 90 * 1000) continue;  // 이미 울린 뒤 새로 켠 화면
+      seenAt.set(id, Date.now());
+      Sound.play('chime');
+      toast(`📅 예약 통화 시간 — ${c.owner}(${c.pet})${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
+      desktopNotify('📅 예약 통화 시간', `${c.owner}(${c.pet}) ${c.reason}${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
+      if (!c.dueAlertedAt) store.updateCall(id, { dueAlertedAt: NOW }).catch(() => {});
+      setTimeout(render, SHOW_NEW_MS + 200);
+      render();
+    }
+  }
+  setInterval(checkDue, 15000);
+  setTimeout(checkDue, 3000);
   const since = Date.parse(SETTINGS.flowSince || '') || 0;
 
   // ── 서버 호출 (로그인 토큰 첨부) ──
@@ -75,7 +108,7 @@ export function setupCalls({ store, mount }) {
     calls = data || {};
     for (const [id, c] of Object.entries(calls)) {
       if (seenAt.has(id)) continue;
-      const isNew = !first && !prev[id] && c.status === 'open';
+      const isNew = !first && !prev[id] && c.status === 'open' && !isScheduled(c);
       seenAt.set(id, isNew ? Date.now() : 0);
       if (isNew) {
         Sound.play('chime');
@@ -104,7 +137,9 @@ export function setupCalls({ store, mount }) {
   function card(c) {
     const tags = [
       c.inpatient ? '<span class="ct ct-in">입원</span>' : '',
-      c.tomorrow ? `<span class="ct ct-tm">내일 요청 · ${new Date(c.at).getMonth() + 1}/${new Date(c.at).getDate()} 접수</span>` : '',
+      callDue(c) ? (isScheduled(c)
+        ? `<span class="ct ct-tm">📅 예약 · ${fmtMD(callDue(c))} 오전 ${CALL_DUE_HOUR}시 알림</span>`
+        : `<span class="ct ct-tm">📅 예약 통화 · ${fmtMD(c.at)} 접수</span>`) : '',
     ].join('');
     const form = formId === c.id ? formHtml(c) : '';
     return `<div class="call-card${formId === c.id ? ' editing' : ''}" data-id="${esc(c.id)}">
@@ -130,10 +165,14 @@ export function setupCalls({ store, mount }) {
 
   function render() {
     const all = Object.entries(calls).map(([id, c]) => ({ id, ...c }));
-    const open = all.filter((c) => c.status === 'open').sort((a, b) => (a.tomorrow - b.tomorrow) || (a.at - b.at));
+    const nowS = store.now();
+    const allOpen = all.filter((c) => c.status === 'open');
+    // 예약(알림 시각 전)은 깜빡임·담당자 건수·미완료 건수에서 빼고 따로 '예약 n건'
+    const open = allOpen.filter((c) => !isScheduled(c, nowS)).sort((a, b) => (a.at - b.at));
+    const sched = allOpen.filter((c) => isScheduled(c, nowS)).sort((a, b) => callDue(a) - callDue(b) || a.at - b.at);
     const today = new Date().toDateString();
     const done = all.filter((c) => c.status !== 'open' && c.doneAt && new Date(c.doneAt).toDateString() === today).sort((a, b) => b.doneAt - a.doneAt);
-    if (!open.length && !done.length && !syncError) { mount.innerHTML = ''; return; }
+    if (!open.length && !sched.length && !done.length && !syncError) { mount.innerHTML = ''; return; }
     // 입력 중인 내용 보존
     const keep = formId && mount.querySelector('.cc-form') ? {
       who: mount.querySelector('.cc-who')?.value, other: mount.querySelector('.cc-who-other')?.value, memo: mount.querySelector('.cc-memo')?.value,
@@ -141,8 +180,8 @@ export function setupCalls({ store, mount }) {
     // 펼쳐 보일 요청: [보기]를 누른 상태면 전부, 아니면 30초 안에 들어온 가장 최근 1건 (+ 완료 입력 중인 건)
     const nowL = Date.now();
     const fresh = open.filter((c) => nowL - (seenAt.get(c.id) || 0) < SHOW_NEW_MS).sort((a, b) => (seenAt.get(b.id) - seenAt.get(a.id)) || (b.at - a.at))[0];
-    if (!open.length) showOpen = false;
-    const shown = showOpen ? open : open.filter((c) => c === fresh || c.id === formId);
+    if (!open.length && !sched.length) showOpen = false;
+    const shown = showOpen ? [...open, ...sched] : [...open, ...sched].filter((c) => c === fresh || c.id === formId);
     // 미완료 요청을 담당자별로 세어 진료 카드의 수의사 배지와 같은 모양으로 (예: Joon 1건 · Jo 2건)
     const byDoc = new Map();
     for (const c of open) { const k = c.doctor ? vetLabel(shortName(c.doctor)) : '담당 미지정'; byDoc.set(k, (byDoc.get(k) || 0) + 1); }
@@ -155,9 +194,10 @@ export function setupCalls({ store, mount }) {
         ${byDocHtml ? `<span class="calls-by">${byDocHtml}</span>` : ''}
         ${syncError ? `<span class="calls-err" title="${esc(syncError)}">⚠ 플로우 연결 오류: ${esc(syncError)}</span>` : ''}
         <span class="cc-sp"></span>
-        ${open.length ? `<button class="btn calls-tg calls-open-tg" data-cact="toggleOpen">미완료 통화요청 ${open.length}건 ${showOpen ? '숨기기' : '보기'}</button>` : ''}
+        ${sched.length ? `<span class="calls-sched" title="${esc(sched.map((c) => `${fmtMD(callDue(c))} ${c.owner}(${c.pet})`).join(', '))}">📅 예약 ${sched.length}건 · ${fmtMD(callDue(sched[0]))} 오전 ${CALL_DUE_HOUR}시</span>` : ''}
+        ${open.length || sched.length ? `<button class="btn calls-tg calls-open-tg" data-cact="toggleOpen">미완료 통화요청 ${open.length + sched.length}건 ${showOpen ? '숨기기' : '보기'}</button>` : ''}
         ${done.length ? `<button class="btn calls-tg" data-cact="toggleDone">오늘 완료 ${done.length}건 ${showDone ? '숨기기' : '보기'}</button>` : ''}</div>
-      ${shown.length ? `<div class="calls-list">${shown.map(card).join('')}</div>` : open.length ? '' : '<div class="calls-empty">남은 통화 요청이 없습니다</div>'}
+      ${shown.length ? `<div class="calls-list">${shown.map(card).join('')}</div>` : open.length || sched.length ? '' : '<div class="calls-empty">남은 통화 요청이 없습니다</div>'}
       ${showDone && done.length ? `<div class="calls-done">${done.map((c) => `<div class="cd-row">✓ ${fmtHM(c.doneAt)} ${esc(c.owner)}(${esc(c.pet)})${c.doctor ? ' · To ' + esc(shortName(c.doctor)) : ''} / ${c.status === 'flowdone' ? '플로우에서 완료' : '처리 ' + esc(shortName(c.doneBy || ''))}${c.doneMemo ? ' · ' + esc(c.doneMemo) : ''}</div>`).join('')}</div>` : ''}
     </div>`;
     if (keep) {
