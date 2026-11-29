@@ -35,8 +35,8 @@ const FLOW_LEASE = 'flowSync_p2';
 export function setupCalls({ store, mount }) {
   if (!mount) return;
   let calls = {}, first = true, formId = null, syncError = '', showDone = false, showOpen = false;
-  // 새 요청은 SHOW_NEW_MS 동안만 펼쳐 보이고(가장 최근 1건), 그 뒤엔 접힘 → [미완료 통화요청 n건 보기]
-  const SHOW_NEW_MS = 30 * 1000;
+  // 새 요청은 SHOW_NEW_MS(10분) 동안만 펼쳐 보이고(가장 최근 1건), 그 뒤엔 접힘 → [미완료 통화요청 n건 보기]
+  const SHOW_NEW_MS = 10 * 60 * 1000;
   const seenAt = new Map();  // 이 화면에서 처음 본 시각 (화면을 켤 때 이미 있던 요청은 0 = 접힌 상태)
   const since = Date.parse(SETTINGS.flowSince || '') || 0;
 
@@ -81,7 +81,7 @@ export function setupCalls({ store, mount }) {
         Sound.play('chime');
         toast(`📞 통화 요청 — ${c.owner}(${c.pet})${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
         desktopNotify('📞 통화 요청', `${c.owner}(${c.pet}) ${c.reason}${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
-        setTimeout(render, SHOW_NEW_MS + 200);  // 30초 뒤 접기
+        setTimeout(render, SHOW_NEW_MS + 200);  // 10분 뒤 접기
       }
     }
     first = false;
