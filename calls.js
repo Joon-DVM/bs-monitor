@@ -40,10 +40,18 @@ export function callDue(c) {
   return d.getTime();
 }
 const fmtMD = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+// 예약일 이름: 내일 / 모레 / 12/3(목)
+function dueDayName(t, now) {
+  const d = new Date(t), n = new Date(now);
+  const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 86400000);
+  if (diff === 1) return '내일';
+  if (diff === 2) return '모레';
+  return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`;
+}
 
 export function setupCalls({ store, mount }) {
   if (!mount) return;
-  let calls = {}, first = true, formId = null, syncError = '', showDone = false, showOpen = false;
+  let calls = {}, first = true, formId = null, syncError = '', showDone = false, showOpen = false, showSched = false;
   // 새 요청은 SHOW_NEW_MS(10분) 동안만 펼쳐 보이고(가장 최근 1건), 그 뒤엔 접힘 → [미완료 통화요청 n건 보기]
   const SHOW_NEW_MS = 10 * 60 * 1000;
   const seenAt = new Map();  // 이 화면에서 처음 본 시각 (화면을 켤 때 이미 있던 요청은 0 = 접힌 상태)
@@ -138,7 +146,7 @@ export function setupCalls({ store, mount }) {
     const tags = [
       c.inpatient ? '<span class="ct ct-in">입원</span>' : '',
       callDue(c) ? (isScheduled(c)
-        ? `<span class="ct ct-tm">📅 예약 · ${fmtMD(callDue(c))} 오전 ${CALL_DUE_HOUR}시 알림</span>`
+        ? `<span class="ct ct-tm">📅 ${dueDayName(callDue(c), store.now())} 예약 · 오전 ${CALL_DUE_HOUR}시 알림</span>`
         : `<span class="ct ct-tm">📅 예약 통화 · ${fmtMD(c.at)} 접수</span>`) : '',
     ].join('');
     const form = formId === c.id ? formHtml(c) : '';
@@ -180,8 +188,13 @@ export function setupCalls({ store, mount }) {
     // 펼쳐 보일 요청: [보기]를 누른 상태면 전부, 아니면 30초 안에 들어온 가장 최근 1건 (+ 완료 입력 중인 건)
     const nowL = Date.now();
     const fresh = open.filter((c) => nowL - (seenAt.get(c.id) || 0) < SHOW_NEW_MS).sort((a, b) => (seenAt.get(b.id) - seenAt.get(a.id)) || (b.at - a.at))[0];
-    if (!open.length && !sched.length) showOpen = false;
-    const shown = showOpen ? [...open, ...sched] : [...open, ...sched].filter((c) => c === fresh || c.id === formId);
+    if (!open.length) showOpen = false;
+    if (!sched.length) showSched = false;
+    // 미완료(오늘 할 통화)와 예약(내일·지정일)은 따로 펼침
+    const shown = [...(showOpen ? open : open.filter((c) => c === fresh || c.id === formId)), ...(showSched ? sched : sched.filter((c) => c.id === formId))];
+    // 예약 칩: '📅 예약 통화 · 내일 1건 · 12/3(목) 2건'
+    const schedDays = [];
+    for (const c of sched) { const k = dueDayName(callDue(c), nowS); const g = schedDays.find((x) => x.k === k); if (g) g.n++; else schedDays.push({ k, n: 1 }); }
     // 미완료 요청을 담당자별로 세어 진료 카드의 수의사 배지와 같은 모양으로 (예: Joon 1건 · Jo 2건)
     const byDoc = new Map();
     for (const c of open) { const k = c.doctor ? vetLabel(shortName(c.doctor)) : '담당 미지정'; byDoc.set(k, (byDoc.get(k) || 0) + 1); }
@@ -194,10 +207,10 @@ export function setupCalls({ store, mount }) {
         ${byDocHtml ? `<span class="calls-by">${byDocHtml}</span>` : ''}
         ${syncError ? `<span class="calls-err" title="${esc(syncError)}">⚠ 플로우 연결 오류: ${esc(syncError)}</span>` : ''}
         <span class="cc-sp"></span>
-        ${sched.length ? `<span class="calls-sched" title="${esc(sched.map((c) => `${fmtMD(callDue(c))} ${c.owner}(${c.pet})`).join(', '))}">📅 예약 ${sched.length}건 · ${fmtMD(callDue(sched[0]))} 오전 ${CALL_DUE_HOUR}시</span>` : ''}
-        ${open.length || sched.length ? `<button class="btn calls-tg calls-open-tg" data-cact="toggleOpen">미완료 통화요청 ${open.length + sched.length}건 ${showOpen ? '숨기기' : '보기'}</button>` : ''}
+        ${open.length ? `<button class="btn calls-tg calls-open-tg" data-cact="toggleOpen">미완료 통화요청 ${open.length}건 ${showOpen ? '숨기기' : '보기'}</button>` : ''}
+        ${sched.length ? `<button class="calls-sched${showSched ? ' on' : ''}" data-cact="toggleSched" title="그날 오전 ${CALL_DUE_HOUR}시에 알림이 울리고 미완료 통화요청으로 바뀝니다 (누르면 ${showSched ? '숨기기' : '보기'})">📅 예약 통화 · ${schedDays.map((g) => `${esc(g.k)} ${g.n}건`).join(' · ')}</button>` : ''}
         ${done.length ? `<button class="btn calls-tg" data-cact="toggleDone">오늘 완료 ${done.length}건 ${showDone ? '숨기기' : '보기'}</button>` : ''}</div>
-      ${shown.length ? `<div class="calls-list">${shown.map(card).join('')}</div>` : open.length || sched.length ? '' : '<div class="calls-empty">남은 통화 요청이 없습니다</div>'}
+      ${shown.length ? `<div class="calls-list">${shown.map(card).join('')}</div>` : open.length ? '' : `<div class="calls-empty">${sched.length ? '오늘 남은 통화 요청이 없습니다' : '남은 통화 요청이 없습니다'}</div>`}
       ${showDone && done.length ? `<div class="calls-done">${done.map((c) => `<div class="cd-row">✓ ${fmtHM(c.doneAt)} ${esc(c.owner)}(${esc(c.pet)})${c.doctor ? ' · To ' + esc(shortName(c.doctor)) : ''} / ${c.status === 'flowdone' ? '플로우에서 완료' : '처리 ' + esc(shortName(c.doneBy || ''))}${c.doneMemo ? ' · ' + esc(c.doneMemo) : ''}</div>`).join('')}</div>` : ''}
     </div>`;
     if (keep) {
@@ -231,6 +244,7 @@ export function setupCalls({ store, mount }) {
     const act = b.dataset.cact, id = b.dataset.id, c = id && calls[id];
     if (act === 'toggleDone') { showDone = !showDone; render(); return; }
     if (act === 'toggleOpen') { showOpen = !showOpen; render(); return; }
+    if (act === 'toggleSched') { showSched = !showSched; render(); return; }
     if (act === 'cancel') { formId = null; render(); return; }
     if (act === 'open') { formId = id; render(); mount.querySelector('.cc-who')?.focus(); return; }
     if (!c) return;
