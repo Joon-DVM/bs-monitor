@@ -91,10 +91,15 @@ export function setupCalls({ store, mount }) {
   }
 
   // ── 플로우 → 여기 (한 PC만 flowPollSec 간격으로) ──
+  // 잠깐 끊긴 것(와이파이·Firebase 재연결 'disconnect' 등)은 표시하지 않고 다시 시도.
+  // 연속 3번(약 30초) 실패해야 오류 표시, 다른 PC가 확인을 맡고 있거나 한 번이라도 성공하면 오류 지움
+  let failCount = 0;
+  const setErr = (msg) => { if (msg !== syncError) { syncError = msg; render(); } };
+  const friendly = (m) => (/disconnect|network|failed to fetch|load failed|timeout|offline/i.test(m) ? '인터넷/서버 연결이 잠시 끊겼습니다 (자동 재시도 중)' : m);
   async function sync(force = false) {
     if (store.mode !== 'firebase') return;
     try {
-      if (!force && !(await store.tryLease(FLOW_LEASE, (SETTINGS.flowPollSec || 30) * 1000 - 2000))) return;
+      if (!force && !(await store.tryLease(FLOW_LEASE, (SETTINGS.flowPollSec || 30) * 1000 - 2000))) { failCount = 0; setErr(''); return; }
       const { messages } = await api('/api/flow-messages');
       for (const msg of messages) {
         for (const req of parseCallMessage(msg)) {
@@ -102,10 +107,10 @@ export function setupCalls({ store, mount }) {
           await store.ensureCall(req.id, { ...req, status: 'open', createdAt: NOW });
         }
       }
-      if (syncError) { syncError = ''; render(); }
+      failCount = 0; setErr('');
     } catch (e) {
-      const msg = e.message || String(e);
-      if (msg !== syncError) { syncError = msg; render(); }
+      failCount++;
+      if (failCount >= 3) setErr(friendly(e.message || String(e)));
     }
   }
   if (store.mode === 'firebase') { sync(); setInterval(() => sync(), 10000); }
