@@ -92,7 +92,7 @@ export function setupCalls({ store, mount }) {
       if (now - due > 2 * 3600 * 1000) continue;                 // 2시간 넘게 지난 예약은 조용히
       if (c.dueAlertedAt && now - c.dueAlertedAt > 90 * 1000) continue;  // 이미 울린 뒤 새로 켠 화면
       seenAt.set(id, Date.now());
-      Sound.play('chime');
+      Sound.play('phone');  // 사나운 고양이
       toast(`📅 예약 통화 시간 — ${c.owner}(${c.pet})${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
       desktopNotify('📅 예약 통화 시간', `${c.owner}(${c.pet}) ${c.reason}${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
       if (!c.dueAlertedAt) store.updateCall(id, { dueAlertedAt: NOW }).catch(() => {});
@@ -147,7 +147,7 @@ export function setupCalls({ store, mount }) {
       const isNew = !first && !prev[id] && c.status === 'open' && !isScheduled(c);
       seenAt.set(id, isNew ? Date.now() : 0);
       if (isNew) {
-        Sound.play('chime');
+        Sound.play('phone');  // 사나운 고양이
         toast(`📞 통화 요청 — ${c.owner}(${c.pet})${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
         desktopNotify('📞 통화 요청', `${c.owner}(${c.pet}) ${c.reason}${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
         setTimeout(render, SHOW_NEW_MS + 200);  // 10분 뒤 접기

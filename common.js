@@ -258,6 +258,83 @@ async function createFirebaseStore() {
 }
 
 // ── 알림음 (Web Audio, 파일 없이 합성) ───────────────────────
+// ── 고양이 소리 (Web Audio로 직접 합성, 파일 없음) ─────────────
+// 일반 알림 = 귀여운 고양이 "야옹", 통화요청(플로우) = 사나운 고양이 "크르릉-캬악-쉭"
+// 휴대폰 알람음과 헷갈리지 않게 (2026-11-30)
+let noiseBuf = null;
+function noise(ctx) {
+  if (noiseBuf && noiseBuf.sampleRate === ctx.sampleRate) return noiseBuf;
+  const b = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return (noiseBuf = b);
+}
+// 귀여운 야옹: 음이 올라갔다 내려오고(미-야-옹), 입 모양(포먼트)이 이→아→우로 바뀜
+function meow(ctx, out, t0, { f0 = 720, peak = 1150, end = 620, dur = 0.55, vol = 0.55 } = {}) {
+  const o = ctx.createOscillator(), vib = ctx.createOscillator(), vg = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(f0, t0);
+  o.frequency.linearRampToValueAtTime(peak, t0 + dur * 0.35);
+  o.frequency.exponentialRampToValueAtTime(end, t0 + dur);
+  vib.frequency.value = 7; vg.gain.value = 12; vib.connect(vg).connect(o.frequency);
+  const f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter();
+  f1.type = 'bandpass'; f1.Q.value = 3;
+  f1.frequency.setValueAtTime(900, t0); f1.frequency.linearRampToValueAtTime(1300, t0 + dur * 0.4); f1.frequency.linearRampToValueAtTime(800, t0 + dur);
+  f2.type = 'bandpass'; f2.Q.value = 5;
+  f2.frequency.setValueAtTime(2600, t0); f2.frequency.linearRampToValueAtTime(2000, t0 + dur * 0.5); f2.frequency.linearRampToValueAtTime(1100, t0 + dur);
+  lp.type = 'lowpass'; lp.frequency.value = 4500;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol * 0.35, t0 + 0.05);   // "m"
+  g.gain.exponentialRampToValueAtTime(vol, t0 + dur * 0.3);
+  g.gain.setValueAtTime(vol, t0 + dur * 0.6);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  const g2 = ctx.createGain(); g2.gain.value = 0.6;
+  o.connect(f1).connect(lp); o.connect(f2).connect(g2).connect(lp); lp.connect(g).connect(out);
+  o.start(t0); vib.start(t0); o.stop(t0 + dur + 0.05); vib.stop(t0 + dur + 0.05);
+}
+// 사나운 고양이: 낮은 으르렁 → 날카로운 캬아악(거친 떨림) → 쉭 하는 바람소리
+function angryCat(ctx, out, t0, vol = 0.5) {
+  // 1) 으르렁 0.45s
+  const gr = ctx.createOscillator(), am = ctx.createOscillator(), amg = ctx.createGain(), grg = ctx.createGain(), grf = ctx.createBiquadFilter();
+  gr.type = 'sawtooth'; gr.frequency.setValueAtTime(130, t0); gr.frequency.linearRampToValueAtTime(170, t0 + 0.45);
+  am.frequency.value = 28; amg.gain.value = 0.5; grg.gain.value = 0.5;
+  am.connect(amg).connect(grg.gain);
+  grf.type = 'lowpass'; grf.frequency.value = 900;
+  const ge = ctx.createGain(); ge.gain.setValueAtTime(0.0001, t0); ge.gain.exponentialRampToValueAtTime(vol * 0.8, t0 + 0.08); ge.gain.setValueAtTime(vol * 0.8, t0 + 0.35); ge.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+  gr.connect(grg).connect(grf).connect(ge).connect(out);
+  gr.start(t0); am.start(t0); gr.stop(t0 + 0.55); am.stop(t0 + 0.55);
+  // 2) 캬아악 0.85s (거친 떨림 + 찌그러뜨림)
+  const t1 = t0 + 0.42, d = 0.85;
+  const y = ctx.createOscillator(), yv = ctx.createOscillator(), yvg = ctx.createGain();
+  y.type = 'sawtooth';
+  y.frequency.setValueAtTime(420, t1); y.frequency.linearRampToValueAtTime(760, t1 + 0.18); y.frequency.linearRampToValueAtTime(640, t1 + 0.55); y.frequency.exponentialRampToValueAtTime(330, t1 + d);
+  yv.frequency.value = 23; yvg.gain.value = 45; yv.connect(yvg).connect(y.frequency);
+  const ws = ctx.createWaveShaper(), curve = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(3.5 * x); }
+  ws.curve = curve;
+  const yf = ctx.createBiquadFilter(); yf.type = 'bandpass'; yf.Q.value = 1.4;
+  yf.frequency.setValueAtTime(1400, t1); yf.frequency.linearRampToValueAtTime(2200, t1 + 0.25); yf.frequency.linearRampToValueAtTime(1000, t1 + d);
+  const ye = ctx.createGain(); ye.gain.setValueAtTime(0.0001, t1); ye.gain.exponentialRampToValueAtTime(vol, t1 + 0.06); ye.gain.setValueAtTime(vol, t1 + d * 0.6); ye.gain.exponentialRampToValueAtTime(0.0001, t1 + d);
+  y.connect(ws).connect(yf).connect(ye).connect(out);
+  y.start(t1); yv.start(t1); y.stop(t1 + d + 0.05); yv.stop(t1 + d + 0.05);
+  // 3) 쉭 0.5s
+  const t2 = t1 + d - 0.1;
+  const n = ctx.createBufferSource(); n.buffer = noise(ctx);
+  const nh = ctx.createBiquadFilter(); nh.type = 'highpass'; nh.frequency.value = 3200;
+  const ne = ctx.createGain(); ne.gain.setValueAtTime(0.0001, t2); ne.gain.exponentialRampToValueAtTime(vol * 0.55, t2 + 0.03); ne.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.5);
+  n.connect(nh).connect(ne).connect(out); n.start(t2); n.stop(t2 + 0.55);
+}
+// kind → 소리
+//  arrival(진료·면회 대기 알림) 야옹 야옹 / chime(상태 변경·메모·소리 켜기) 야옹 / done(콜완료) 짧게 올라가는 냐앙
+//  call(의국 콜요청 → 리셉션, 반복) 냐 냐 냐옹 / phone(플로우 통화요청·예약 통화 시간) 사나운 고양이
+export function catSound(ctx, out, t, kind) {
+  if (kind === 'phone') return angryCat(ctx, out, t);
+  if (kind === 'arrival') { meow(ctx, out, t); meow(ctx, out, t + 0.7, { f0: 680, peak: 1050, end: 560, dur: 0.65 }); return; }
+  if (kind === 'call') { meow(ctx, out, t, { dur: 0.22, peak: 1200, end: 950 }); meow(ctx, out, t + 0.3, { dur: 0.22, peak: 1200, end: 950 }); meow(ctx, out, t + 0.6, { dur: 0.55 }); return; }
+  if (kind === 'done') { meow(ctx, out, t, { f0: 620, peak: 900, end: 1250, dur: 0.4 }); return; }
+  meow(ctx, out, t);  // chime 및 그 밖
+}
+
 export const Sound = {
   ctx: null,
   enabled: (() => { try { return localStorage.getItem('bsm.sound') !== '0'; } catch { return true; } })(),
@@ -282,16 +359,7 @@ export const Sound = {
   play(kind, force = false) {
     if ((!this.enabled && !force) || !this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
-    const T = (f, s, d, ty, v) => this.tone(f, s, d, ty, v);
-    if (kind === 'arrival') {        // 딩-동 딩-동 (내원)
-      [[0, 880], [0.38, 698], [0.95, 880], [1.33, 698]].forEach(([s, f]) => { T(f, s, 1.0, 'sine', 0.4); T(f * 2, s, 0.35, 'sine', 0.08); });
-    } else if (kind === 'call') {    // 삐삐삐 x2 (콜요청 → 리셉션)
-      [0, 0.16, 0.32, 0.75, 0.91, 1.07].forEach((s) => T(1318, s, 0.12, 'square', 0.1));
-    } else if (kind === 'chime') {   // 띵 (상태 변경)
-      T(1046, 0, 0.7, 'sine', 0.28); T(1568, 0.12, 0.8, 'sine', 0.14);
-    } else if (kind === 'done') {    // 도-솔 (콜완료)
-      T(784, 0, 0.35, 'triangle', 0.3); T(1046, 0.16, 0.6, 'triangle', 0.3);
-    }
+    catSound(this.ctx, this.ctx.destination, this.ctx.currentTime + 0.02, kind);
   },
 };
 
