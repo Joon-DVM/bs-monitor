@@ -610,19 +610,25 @@ export function fmtDur(ms) {
   if (m < 1) return '1분 미만';
   return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ' ' + (m % 60) + '분' : ''}`;
 }
+// 시간을 '시:분'으로 (1:52, 0:15)
+export function fmtHMM(ms) {
+  if (ms == null) return '-';
+  const m = Math.max(0, Math.floor(ms / 60000));
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+}
 export function visitStatsParts(p) {
   const v = visitStats(p); if (!v) return null;
-  // 순서: 총체류 / 내원 후 진료시작까지(진료 없이 면회만이면 면회까지) / 수의사대면상담 / 진료종료후 귀가 / 총면회
-  // 계산할 수 있는 것만 표시
+  // 순서: 체류 / 진료대기(진료 없이 면회만이면 면회대기) / 수의사상담 / 상담종료→귀가 / 면회
+  // 계산할 수 있는 것만 표시, 시간은 시:분 (2026-11-30 짧게 변경)
   const items = [];
-  if (v.rooms) items.push(`내원 후 진료시작까지 ${fmtDur(v.toFirst)}`);
-  else if (v.meets) items.push(`내원 후 면회까지 ${fmtDur(v.toMeet)}`);
+  if (v.rooms) items.push(`진료대기 ${fmtHMM(v.toFirst)}`);
+  else if (v.meets) items.push(`면회대기 ${fmtHMM(v.toMeet)}`);
   if (v.rooms) {
-    items.push(`수의사대면상담시간 ${fmtDur(v.care)}`);
-    items.push(v.afterCare < 60000 ? '진료종료후 바로 귀가' : `진료종료후 ${fmtDur(v.afterCare)}후 귀가`);
+    items.push(`수의사상담 ${fmtHMM(v.care)}`);
+    items.push(`상담종료→귀가 ${fmtHMM(v.afterCare)}`);
   }
-  if (v.meets) items.push(`총면회시간 ${fmtDur(v.meet)}${v.meets > 1 ? ` (${v.meets}번)` : ''}`);
-  return { total: `총체류시간 ${fmtDur(v.total)}`, items };
+  if (v.meets) items.push(`면회 ${fmtHMM(v.meet)}${v.meets > 1 ? ` (${v.meets}번)` : ''}`);
+  return { total: `체류 ${fmtHMM(v.total)}`, items };
 }
 // 둥근 사각형 칩으로 가로 배치 (창 너비에 따라 줄바꿈)
 export function visitStatsHtml(p) {
