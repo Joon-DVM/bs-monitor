@@ -1,7 +1,7 @@
 // BS 보호자 모니터 — 플로우 '통화요청방' 연동 패널 (리셉션·의국 공용)
 //  · 플로우 → 여기: 통화요청방의 새 요청을 주기적으로 가져와 카드로 표시
 //  · 여기 → 플로우: [통화 완료] + 처리자(필수) + 메모 → 'BS모니터' 봇이 통화요청방에 완료 메시지 작성
-import { SETTINGS, Sound, NOW, esc, fmtHM, fmtElapsed, toast, desktopNotify, parseCallMessage, vetLabel, CALL_DUE_HOUR } from './common.js';
+import { SETTINGS, Sound, NOW, esc, fmtHM, fmtElapsed, toast, desktopNotify, parseCallMessage, vetLabel, CALL_DUE_HOUR, parseFlowTime, confirmDialog } from './common.js';
 
 const STAFF_KEY = 'bsm.callStaff';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -48,6 +48,29 @@ function dueDayName(t, now) {
   if (diff === 2) return '모레';
   return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`;
 }
+
+// [플로우에서 이미 완료됨] 확인용: 요청 이후 플로우 방에 올라온 통화완료 메시지 찾기
+//  strong = 보호자·고양이 이름 + 완료 표현이 함께 있는 메시지 (또는 BS모니터가 올린 이 요청의 ✅)
+//  weak   = 이름 없이 '통완' 등 완료 표현만 있는 메시지 (요청 후 12시간 안)
+const DONE_RE = /통완|통화\s*완료|통화\s*했|통화\s*함|통화\s*드렸|통화\s*끝|연락\s*완료|연락\s*드렸|전화\s*완료|전화\s*드렸|안내\s*완료/;
+export function findFlowCompletion(c, messages) {
+  const names = [c.owner, c.pet].map((s) => String(s || '').trim()).filter((s) => s.length >= 2);
+  const strong = [], weak = [];
+  for (const m of messages || []) {
+    const at = parseFlowTime(m.at), text = String(m.text || '');
+    if (!at || at <= (c.at || 0)) continue;
+    const mine = m.sender === 'BS모니터';
+    if (mine && !/✅/.test(text)) continue;
+    if (!mine && (/^\s*</.test(text) || parseCallMessage(m).length)) continue;  // 다른 요청·요청 정리 목록
+    const hasName = names.some((n) => text.includes(n));
+    if (mine) { if (hasName) strong.push({ ...m, atMs: at }); continue; }
+    if (!DONE_RE.test(text)) continue;
+    if (hasName) strong.push({ ...m, atMs: at });
+    else if (at - (c.at || 0) < 12 * 3600 * 1000) weak.push({ ...m, atMs: at });
+  }
+  return { strong, weak };
+}
+const msgLine = (m) => `${fmtHM(m.atMs)} ${m.sender}: ${String(m.text || '').replace(/\s+/g, ' ').slice(0, 40)}`;
 
 export function setupCalls({ store, mount }) {
   if (!mount) return;
@@ -254,8 +277,35 @@ export function setupCalls({ store, mount }) {
     if (act === 'open') { formId = id; render(); mount.querySelector('.cc-who')?.focus(); return; }
     if (!c) return;
     if (act === 'flowdone') {
-      await store.updateCall(id, { status: 'flowdone', doneAt: NOW });
-      toast(`${c.owner}(${c.pet}) 목록에서 정리됨`, { ms: 7000, action: { label: '되돌리기', run: () => store.updateCall(id, { status: 'open', doneAt: null }) } });
+      // 플로우 방에서 이 요청의 통화완료 메시지를 먼저 찾아봄 → 있으면 목록만 정리, 없으면 완료를 올릴지 물어봄
+      const markDone = async (found) => {
+        await store.updateCall(id, { status: 'flowdone', doneAt: NOW, ...(found ? { flowMsg: msgLine(found) } : {}) });
+        toast(`${c.owner}(${c.pet}) 목록에서 정리됨${found ? ' — 플로우: ' + msgLine(found) : ''}`, { ms: 7000, action: { label: '되돌리기', run: () => store.updateCall(id, { status: 'open', doneAt: null, flowMsg: null }) } });
+      };
+      const label = b.textContent; b.disabled = true; b.textContent = '플로우 확인 중…';
+      let res = null, err = '';
+      try { if (store.mode === 'firebase') res = findFlowCompletion(c, (await api('/api/flow-messages')).messages); else res = { strong: [], weak: [] }; }
+      catch (e) { err = e.message || String(e); }
+      b.disabled = false; b.textContent = label;
+      if (err) {
+        if (await confirmDialog({ title: '플로우를 확인하지 못했습니다', message: `${err}\n\n확인 없이 목록만 정리할까요? (플로우에는 아무것도 올리지 않습니다)`, ok: '목록만 정리', cancel: '취소' })) await markDone(null);
+        return;
+      }
+      if (res.strong.length) { await markDone(res.strong[res.strong.length - 1]); return; }
+      if (res.weak.length) {
+        const ok = await confirmDialog({
+          title: '이름 없는 통화완료 메시지가 있습니다',
+          message: `${res.weak.slice(-3).map(msgLine).join('\n')}\n\n이 메시지가 ${c.owner}(${c.pet}) 요청의 완료가 맞나요?`,
+          ok: '맞아요 · 목록만 정리', cancel: '아니요',
+        });
+        if (ok) { await markDone(res.weak[res.weak.length - 1]); return; }
+      }
+      const post = await confirmDialog({
+        title: '관련된 통화완료 메시지가 없습니다',
+        message: `플로우 통화요청방에서 ${c.owner}(${c.pet}) 통화완료 메시지를 찾지 못했습니다.\n플로우에 통화완료를 올릴까요?`,
+        ok: '올리기 (처리자 선택)', cancel: '취소',
+      });
+      if (post) { formId = id; render(); setTimeout(() => mount.querySelector('.cc-who')?.focus(), 50); }
       return;
     }
     if (act === 'send') {
