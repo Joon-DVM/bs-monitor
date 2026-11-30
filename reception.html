@@ -12,8 +12,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="style.css">
 <style>
-  .add-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
-  .field { display: flex; flex-direction: column; gap: 6px; }
+  .add-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+  /* 입력칸은 좁게(최소 96px, 최대 210px) 줄어들어 [환자 추가 · 내원] 버튼이 같은 줄에 남도록 */
+  .field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 96px; min-width: 0; max-width: 210px; }
+  .field .inp { width: 100%; }
   .field label { font-size: 14px; color: var(--muted); padding-left: 2px; }
   .ac-box { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; background: #fff; border: 1.5px solid var(--btn-line); border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,.12); z-index: 20; overflow: hidden; }
   .ac-item { padding: 10px 14px; font-size: 16px; font-weight: 700; color: #1e293b; cursor: pointer; }
@@ -23,14 +25,16 @@
   .ac-al { margin-left: 6px; font-size: 13px; font-weight: 800; color: #1e40af; }
   .inp { height: 46px; border: 1.5px solid var(--btn-line); border-radius: 12px; padding: 0 14px; font-size: 16px; background: #fff; color: var(--text); width: 200px; outline: none; }
   .inp:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59,95,158,.15); }
-  .add-row .btn.primary { height: 46px; padding: 0 26px; }
+  .add-row .btn.primary { height: 46px; padding: 0 16px; flex: none; white-space: nowrap; }
 
-  .selbar { margin: 18px 0 10px; padding: 10px 14px; border-radius: 10px; background: #f1f4f8; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .selbar { margin: 12px 0 8px; padding: 8px 14px; border-radius: 10px; background: #f1f4f8; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .selbar b { font-size: 16px; }
   .selbar.has { background: #eaf0fb; }
 
-  .srow { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-  .sbtn { min-width: 84px; padding: 12px 16px; border-radius: 12px; border: 1.5px solid var(--btn-line); background: var(--btn); font-weight: 800; color: #1e293b; }
+  /* 상태 버튼: 줄 구분 없이 한 흐름으로 이어 배치 → 창이 넓으면 옆으로 채워져 줄 수가 줄어듦 */
+  #statusBtns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .srow { display: contents; }
+  .sbtn { min-width: 64px; padding: 6px 12px; line-height: 1.35; border-radius: 12px; border: 1.5px solid var(--btn-line); background: var(--btn); font-weight: 800; color: #1e293b; }
   .sbtn.wait { color: #b91c1c; }
   .sbtn:disabled { opacity: .4; cursor: not-allowed; }
   .sbtn.cur { outline: 3px solid var(--sel); outline-offset: 1px; }
@@ -108,8 +112,6 @@
     .grid { grid-template-columns: 1fr auto; row-gap: 6px; }
     .grid .c-when, .lhead .c-el, .lhead .c-when, .lhead .c-ack { display: none; }
     .grid .c-ack { justify-self: end; }
-    .inp { width: 100%; }
-    .field { flex: 1; min-width: 140px; }
   }
 </style>
 </head>
