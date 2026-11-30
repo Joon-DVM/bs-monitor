@@ -59,7 +59,11 @@
   .meta b { color: #e2e8f0; }
   .meta .warn { color: #fb923c; font-weight: 800; }
   .meta .alert { color: #f87171; font-weight: 900; animation: blink 1.2s infinite; }
-  .memo { background: #252c3a; border-radius: 10px; padding: 7px 10px; font-size: 14px; color: #e2e8f0; }
+  .memo { background: #3a2f12; border: 1.5px solid #a16207; border-left: 5px solid #f59e0b; border-radius: 10px; padding: 8px 12px; font-size: 17px; font-weight: 800; line-height: 1.4; color: #fef3c7; word-break: keep-all; overflow-wrap: anywhere; }
+  .pc.memo-new { border: 3px solid #f59e0b; animation: memoBlink 1s infinite; }
+  .pc.memo-new .memo { animation: memoBoxBlink 1s infinite; }
+  @keyframes memoBlink { 0%,100% { border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.5), 0 0 22px 4px rgba(245,158,11,.4); } 50% { border-color: rgba(245,158,11,.3); box-shadow: none; } }
+  @keyframes memoBoxBlink { 0%,100% { background: #78350f; } 50% { background: #3a2f12; } }
   .tl { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
   .tl .step { background: #252c3a; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
   .tl .step.first { background: #1e3a5f; color: #bfdbfe; font-weight: 700; }
@@ -116,6 +120,8 @@ const TITLE = 'BS 보호자 모니터 (의국)';
 let store, patients = {}, prev = null;
 // 귀가 환자는 항상 숨김이 기본. '귀가 보기'는 1분 뒤 자동으로 다시 숨김 (PC에 기억하지 않음)
 let showDone = false, showDoneTimer = null;
+const MEMO_FLASH_MS = 10 * 1000;
+const memoFlash = new Map();  // 메모가 바뀐 카드 → 깜빡임 끝나는 시각
 setupRefresh(document.getElementById('btnRefresh'));
 const arrivalRung = new Set();   // 이 PC에서 이미 '딩동'을 울린 대기 알림 (알림 1건당 한 번만 울림)
 
@@ -231,7 +237,7 @@ function render() {
   const cardHtml = (p) => {
     const un = isPending(p), held = isHeld(p);
     const steps = routeSteps(p).length;
-    const cls = ['pc', un ? 'unack' : '', held ? 'held' : '', p.call ? 'call' : '', p.status === '귀가' ? 'done' : '', p.status === '면회중' ? 'meeting' : '', isSilent(p) ? 'pinned' : ''].join(' ');
+    const cls = ['pc', un ? 'unack' : '', held ? 'held' : '', p.call ? 'call' : '', p.status === '귀가' ? 'done' : '', p.status === '면회중' ? 'meeting' : '', isSilent(p) ? 'pinned' : '', (memoFlash.get(p.id) || 0) > Date.now() ? 'memo-new' : ''].join(' ');
     const callLine = p.call
       ? `<div class="callst">📣 콜요청 중 · <span class="tick" data-k="ago" data-t="${p.call.at || now}"></span> 전 · ${p.call.seenAt ? '<span class="ok">리셉션 확인 ✓</span>' : '리셉션 알림 중…'}</div>`
       : '';
@@ -304,6 +310,13 @@ store.onPatients((data) => {
         desktopNotify(`${p.status}`, displayName(p));
       }
       if (o && o.call && p.call && !o.call.seenAt && p.call.seenAt) toast(`리셉션이 콜요청을 확인했습니다 — ${displayName(p)}`);
+      // 메모 추가·변경: 띵 1번 + 카드 10초 깜빡임 (지운 경우·원장님은 조용히)
+      if (o && (p.memo || '') !== (o.memo || '') && p.memo && !isSilent(p)) {
+        memoFlash.set(id, Date.now() + MEMO_FLASH_MS);
+        Sound.play('chime');
+        toast(`📝 메모 — ${displayName(p)}: ${p.memo}`);
+        setTimeout(render, MEMO_FLASH_MS + 100);
+      }
     }
   }
   prev = patients;
