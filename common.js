@@ -320,9 +320,27 @@ export const Sound = {
   get ready() { return !!this.ctx && this.ctx.state === 'running'; },
   unlock() {
     try {
-      if (!this.ctx) { const C = window.AudioContext || window.webkitAudioContext; this.ctx = new C(); }
+      if (!this.ctx) { const C = window.AudioContext || window.webkitAudioContext; this.ctx = new C(); this.load(); }
       if (this.ctx.state === 'suspended') this.ctx.resume();
     } catch {}
+  },
+  // 원장님이 준 녹음 파일 (11-30 19:50): 통화요청 = sounds/phone.mp3, 그 밖 모든 알림 = sounds/meow.mp3
+  // 파일을 아직 못 불러왔으면 합성 아기 고양이 소리로 대신 울림
+  files: { meow: { url: 'sounds/meow.mp3', gain: 3.0 }, phone: { url: 'sounds/phone.mp3', gain: 1.0 } },
+  bufs: {},
+  load() {
+    for (const [k, f] of Object.entries(this.files)) {
+      if (this.bufs[k]) continue;
+      fetch(f.url).then((r) => r.arrayBuffer()).then((a) => new Promise((ok, bad) => this.ctx.decodeAudioData(a, ok, bad)))
+        .then((b) => { this.bufs[k] = b; }).catch(() => {});
+    }
+  },
+  playFile(k) {
+    const b = this.bufs[k]; if (!b) return false;
+    const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    src.buffer = b; g.gain.value = this.files[k].gain;
+    src.connect(g).connect(this.ctx.destination); src.start();
+    return true;
   },
   setEnabled(v) { this.enabled = v; try { localStorage.setItem('bsm.sound', v ? '1' : '0'); } catch {} },
   tone(freq, start, dur, type = 'sine', vol = 0.3) {
@@ -338,6 +356,7 @@ export const Sound = {
   play(kind, force = false) {
     if ((!this.enabled && !force) || !this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.playFile(kind === 'phone' ? 'phone' : 'meow')) return;
     catSound(this.ctx, this.ctx.destination, this.ctx.currentTime + 0.02, kind);
   },
 };
