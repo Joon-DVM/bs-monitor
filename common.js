@@ -257,12 +257,10 @@ async function createFirebaseStore() {
   };
 }
 
-// ── 알림음 (Web Audio, 파일 없이 합성) ───────────────────────
-// ── 고양이 소리 (Web Audio로 직접 합성, 파일 없음) ─────────────
-// 모두 아기 고양이 울음 (11-30 19:10). 통화요청은 3번·조금 더 높게로 구분
-// 휴대폰 알람음과 헷갈리지 않게 (2026-11-30)
-// 아기 고양이 야옹: 높은 목소리로 천천히 "미이~야~옹" (부드러운 소리 + 입 모양 변화 + 잔잔한 떨림)
-// 2026-11-30 19:10 — 모두 더 늘어지고 차분한 아기 고양이 소리로
+// ── 알림음 ────────────────────────────────────────────────
+// 2026-12-01: 고양이 울음은 통화요청(플로우 새 요청·예약 통화 시간)에만 — sounds/phone.mp3
+//             그 밖 모든 알림은 처음의 평범한 합성음(딩동·삐삐·띵·도솔)으로 되돌림
+// 아래 kitten()은 phone.mp3를 아직 못 불러왔을 때만 쓰는 예비 고양이 소리
 function kitten(ctx, out, t0, { f0 = 980, peak = 1450, end = 900, dur = 0.95, vol = 0.5, rise = 0.38 } = {}) {
   const sw = ctx.createOscillator(), tri = ctx.createOscillator();
   const vib = ctx.createOscillator(), vg = ctx.createGain();
@@ -295,23 +293,11 @@ function kitten(ctx, out, t0, { f0 = 980, peak = 1450, end = 900, dur = 0.95, vo
   f1.connect(lp); f2.connect(g2).connect(lp); lp.connect(g).connect(out);
   for (const o of [sw, tri, vib]) { o.start(t0); o.stop(t0 + dur + 0.05); }
 }
-// kind → 소리 (모두 아기 고양이, 길이·횟수·음높이로 구분)
-//  chime(상태 변경·메모·소리 켜기)  미야~옹 1번
-//  arrival(진료·면회 대기 알림)       미야~옹 미야~옹 2번
-//  done(콜완료)                      끝이 올라가는 냐아~앙?
-//  call(의국 콜요청 → 리셉션, 5초마다 반복) 냥~ 미야~옹
-//  phone(플로우 통화요청·예약 통화 시간) 조금 더 높고 애처롭게 미야~옹 3번
-export function catSound(ctx, out, t, kind) {
-  if (kind === 'phone') {
-    kitten(ctx, out, t, { f0: 1100, peak: 1650, end: 1000, dur: 0.95 });
-    kitten(ctx, out, t + 1.15, { f0: 1050, peak: 1600, end: 950, dur: 0.95 });
-    kitten(ctx, out, t + 2.3, { f0: 1000, peak: 1550, end: 820, dur: 1.15, rise: 0.32 });
-    return;
-  }
-  if (kind === 'arrival') { kitten(ctx, out, t); kitten(ctx, out, t + 1.2, { f0: 940, peak: 1380, end: 820, dur: 1.05 }); return; }
-  if (kind === 'call') { kitten(ctx, out, t, { f0: 1050, peak: 1350, end: 1150, dur: 0.5, rise: 0.5 }); kitten(ctx, out, t + 0.7, { dur: 0.95 }); return; }
-  if (kind === 'done') { kitten(ctx, out, t, { f0: 900, peak: 1150, end: 1500, dur: 0.85, rise: 0.3 }); return; }
-  kitten(ctx, out, t);  // chime 및 그 밖
+// 통화요청 예비 소리: 조금 높고 애처롭게 미야~옹 3번
+function phoneCat(ctx, out, t) {
+  kitten(ctx, out, t, { f0: 1100, peak: 1650, end: 1000, dur: 0.95 });
+  kitten(ctx, out, t + 1.15, { f0: 1050, peak: 1600, end: 950, dur: 0.95 });
+  kitten(ctx, out, t + 2.3, { f0: 1000, peak: 1550, end: 820, dur: 1.15, rise: 0.32 });
 }
 
 export const Sound = {
@@ -324,9 +310,8 @@ export const Sound = {
       if (this.ctx.state === 'suspended') this.ctx.resume();
     } catch {}
   },
-  // 원장님이 준 녹음 파일 (11-30 19:50): 통화요청 = sounds/phone.mp3, 그 밖 모든 알림 = sounds/meow.mp3
-  // 파일을 아직 못 불러왔으면 합성 아기 고양이 소리로 대신 울림
-  files: { meow: { url: 'sounds/meow.mp3', gain: 3.0 }, phone: { url: 'sounds/phone.mp3', gain: 1.0 } },
+  // 원장님이 준 녹음 파일: 통화요청 = sounds/phone.mp3 (다른 알림은 합성음)
+  files: { phone: { url: 'sounds/phone.mp3', gain: 1.0 } },
   bufs: {},
   load() {
     for (const [k, f] of Object.entries(this.files)) {
@@ -356,8 +341,20 @@ export const Sound = {
   play(kind, force = false) {
     if ((!this.enabled && !force) || !this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
-    if (this.playFile(kind === 'phone' ? 'phone' : 'meow')) return;
-    catSound(this.ctx, this.ctx.destination, this.ctx.currentTime + 0.02, kind);
+    if (kind === 'phone') {          // 고양이 야옹 (플로우 통화요청·예약 통화 시간)
+      if (!this.playFile('phone')) phoneCat(this.ctx, this.ctx.destination, this.ctx.currentTime + 0.02);
+      return;
+    }
+    const T = (f, s, d, ty, v) => this.tone(f, s, d, ty, v);
+    if (kind === 'arrival') {        // 딩-동 딩-동 (내원·진료/면회 대기)
+      [[0, 880], [0.38, 698], [0.95, 880], [1.33, 698]].forEach(([s, f]) => { T(f, s, 1.0, 'sine', 0.4); T(f * 2, s, 0.35, 'sine', 0.08); });
+    } else if (kind === 'call') {    // 삐삐삐 x2 (콜요청 → 리셉션)
+      [0, 0.16, 0.32, 0.75, 0.91, 1.07].forEach((s) => T(1318, s, 0.12, 'square', 0.1));
+    } else if (kind === 'done') {    // 도-솔 (콜완료)
+      T(784, 0, 0.35, 'triangle', 0.3); T(1046, 0.16, 0.6, 'triangle', 0.3);
+    } else {                         // 띵 (상태 변경·메모·소리 켜기 등)
+      T(1046, 0, 0.7, 'sine', 0.28); T(1568, 0.12, 0.8, 'sine', 0.14);
+    }
   },
 };
 
