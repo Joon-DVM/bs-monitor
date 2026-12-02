@@ -311,7 +311,7 @@ export const Sound = {
     } catch {}
   },
   // 원장님이 준 녹음 파일: 통화요청 = sounds/phone.mp3 (다른 알림은 합성음)
-  files: { phone: { url: 'sounds/phone.mp3', gain: 1.0 } },
+  files: { phone: { url: 'sounds/phone.mp3', gain: 0.5 } },  // 12-02: 너무 커서 리셉션·의국 모두 절반 크기
   bufs: {},
   load() {
     for (const [k, f] of Object.entries(this.files)) {
