@@ -72,6 +72,7 @@ const msgLine = (m) => `${fmtHM(m.atMs)} ${m.sender}: ${String(m.text || '').rep
 export function setupCalls({ store, mount }) {
   if (!mount) return;
   let calls = {}, first = true, formId = null, syncError = '', showDone = false, showOpen = false, showSched = false;
+  let openShown = false, freshShownId = null;
   // 새 요청은 SHOW_NEW_MS(10분) 동안만 펼쳐 보이고(가장 최근 1건), 그 뒤엔 접힘 → [미완료 통화요청 n건 보기]
   const SHOW_NEW_MS = 10 * 60 * 1000;
   const seenAt = new Map();  // 이 화면에서 처음 본 시각 (화면을 켤 때 이미 있던 요청은 0 = 접힌 상태)
@@ -98,6 +99,8 @@ export function setupCalls({ store, mount }) {
     }
   }
   setInterval(checkDue, 15000);
+  // 새 요청 10분 펼침이 끝났는지 15초마다 확인해 접음 (setTimeout 하나만 믿으면 백그라운드·절전에서 밀려 안 접히던 문제, 12-02)
+  setInterval(() => { if (freshShownId && Date.now() - (seenAt.get(freshShownId) || 0) >= SHOW_NEW_MS) render(); }, 15000);
   setTimeout(checkDue, 3000);
   const since = Date.parse(SETTINGS.flowSince || '') || 0;
 
@@ -217,6 +220,9 @@ export function setupCalls({ store, mount }) {
     if (!sched.length) showSched = false;
     // 미완료(오늘 할 통화)와 예약(내일·지정일)은 따로 펼침
     const shown = [...(showOpen ? open : open.filter((c) => c === fresh || c.id === formId)), ...(showSched ? sched : sched.filter((c) => c.id === formId))];
+    // 12-02: 펼쳐진 미완료가 하나라도 있으면 버튼은 '숨기기' (새 요청 10분 펼침 중에도 바로 접을 수 있게)
+    openShown = shown.some((c) => open.includes(c));
+    freshShownId = !showOpen && fresh ? fresh.id : null;
     // 예약 칩: '📅 예약 통화 · 내일 1건 · 12/3(목) 2건'
     const schedDays = [];
     for (const c of sched) { const k = dueDayName(callDue(c), nowS); const g = schedDays.find((x) => x.k === k); if (g) g.n++; else schedDays.push({ k, n: 1 }); }
@@ -232,7 +238,7 @@ export function setupCalls({ store, mount }) {
         ${byDocHtml ? `<span class="calls-by">${byDocHtml}</span>` : ''}
         ${syncError ? `<span class="calls-err" title="${esc(syncError)}">⚠ 플로우 연결 오류: ${esc(syncError)}</span>` : ''}
         <span class="cc-sp"></span>
-        ${open.length ? `<button class="btn calls-tg calls-open-tg" data-cact="toggleOpen">미완료 통화요청 ${open.length}건 ${showOpen ? '숨기기' : '보기'}</button>` : ''}
+        ${open.length ? `<button class="btn calls-tg calls-open-tg" data-cact="toggleOpen">미완료 통화요청 ${open.length}건 ${openShown ? '숨기기' : '보기'}</button>` : ''}
         ${sched.length ? `<button class="calls-sched${showSched ? ' on' : ''}" data-cact="toggleSched" title="그날 오전 ${CALL_DUE_HOUR}시에 알림이 울리고 미완료 통화요청으로 바뀝니다 (누르면 ${showSched ? '숨기기' : '보기'})">📅 예약 통화 · ${schedDays.map((g) => `${esc(g.k)} ${g.n}건`).join(' · ')}</button>` : ''}
         ${done.length ? `<button class="btn calls-tg" data-cact="toggleDone">오늘 완료 ${done.length}건 ${showDone ? '숨기기' : '보기'}</button>` : ''}</div>
       ${shown.length ? `<div class="calls-list">${shown.map(card).join('')}</div>` : open.length ? '' : `<div class="calls-empty">${sched.length ? '오늘 남은 통화 요청이 없습니다' : '남은 통화 요청이 없습니다'}</div>`}
@@ -268,7 +274,13 @@ export function setupCalls({ store, mount }) {
     const b = e.target.closest('button[data-cact]'); if (!b) return;
     const act = b.dataset.cact, id = b.dataset.id, c = id && calls[id];
     if (act === 'toggleDone') { showDone = !showDone; render(); return; }
-    if (act === 'toggleOpen') { showOpen = !showOpen; render(); return; }
+    if (act === 'toggleOpen') {
+      if (openShown) {             // 접기: 새 요청 10분 펼침도 함께 끝냄 (12-02, 예전엔 10분 동안 다시 펼쳐짐)
+        showOpen = false;
+        for (const k of Object.keys(calls)) if (k !== formId && seenAt.get(k)) seenAt.set(k, 0);
+      } else showOpen = true;
+      render(); return;
+    }
     if (act === 'toggleSched') { showSched = !showSched; render(); return; }
     if (act === 'cancel') { formId = null; render(); return; }
     if (act === 'open') { formId = id; render(); mount.querySelector('.cc-who')?.focus(); return; }
