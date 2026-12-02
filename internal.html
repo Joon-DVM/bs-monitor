@@ -115,6 +115,9 @@ import {
 } from './common.js';
 import { setupCalls } from './calls.js';
 
+// 12-02: 의국에서는 통화요청 고양이 소리를 절반 크기로 (리셉션은 그대로 1.0)
+Sound.files.phone.gain = 0.5;
+
 const $ = (id) => document.getElementById(id);
 const TITLE = 'BS 보호자 모니터 (의국)';
 let store, patients = {}, prev = null;

@@ -7,9 +7,8 @@ const STAFF_KEY = 'bsm.callStaff';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
-// 플로우에 올라가는 완료 메시지 (플로우는 답장 지정이 안 되어 첫 줄에 원글을 짚어 줌)
-//   ↪ 18:45 이승빈님 요청 (아이 상태 관련)
-//   ✅ 통화완료 – 이승빈(햇반) / 통화: 김형준 선생님
+// 플로우에 올라가는 완료 메시지 (12-02 간소화: 요청자 줄 없음)
+//   ✅ 통화완료 – 배은지(배콩이) by 유수민 : 아이 상태 관련   ← 용건이 없으면 ' : …' 생략
 //   문의사항 : *오늘 구토하였는데 …      ← 원글에 * 메모가 있을 때만
 //   통화메모: …                          ← 완료할 때 메모를 쓴 경우만
 // '김형준 원장님' → '김형준' (완료 목록에 이름만 짧게)
@@ -18,10 +17,8 @@ const shortName = (n) => String(n || '').replace(/\s*(대표)?\s*(원장님|선�
 export function completionText(c, who, memo) {
   const title = shortName(who);  // 호칭 없이 이름만
   const reason = (c.reason || '').trim();
-  const lines = [
-    `↪ ${fmtHM(c.at)} ${c.sender ? c.sender + '님 ' : ''}요청${reason ? ` (${reason})` : ''}`,
-    `✅ 통화완료 – ${c.owner}(${c.pet}) / 통화: ${title}`,
-  ];
+  // 12-02: 요청자 줄 없앰 → "✅ 통화완료 – 보호자(고양이) by 통화한 사람 : 용건"
+  const lines = [`✅ 통화완료 – ${c.owner}(${c.pet}) by ${title}${reason ? ` : ${reason}` : ''}`];
   const note = (c.note || '').trim();
   if (note) lines.push(`문의사항 : ${note.split('\n').map((l) => '*' + l.trim()).join('\n')}`);
   if (memo) lines.push(`통화메모: ${memo}`);
