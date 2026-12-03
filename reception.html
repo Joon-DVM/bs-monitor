@@ -43,6 +43,13 @@
 
   .memo-row { display: flex; gap: 10px; margin-top: 8px; }
   .memo-row .inp { flex: 1; width: auto; }
+  .memo-row { flex-wrap: wrap; }
+  .memo-row > #inMemo { flex: 1 1 120px; min-width: 0; }
+  /* 담당 수의사 변경 (12-03): 환자 선택 시 지금 수의사가 채워짐 → 바꾸고 Enter */
+  .memo-row .vedit { flex: 0 1 150px; min-width: 104px; position: relative; }
+  .memo-row { gap: 8px; }
+  .memo-row .vedit .inp { width: 100%; }
+  .memo-row .btn { white-space: nowrap; padding-left: 14px; padding-right: 14px; }
 
   /* 콜요청 배너 */
   .callb { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #fffbeb; border: 2px solid #f59e0b; border-radius: 14px; padding: 12px 16px; margin-bottom: 10px; animation: pulseA 1.4s infinite; }
@@ -143,6 +150,8 @@
     <div id="statusBtns"></div>
 
     <div class="memo-row">
+      <div class="vedit"><input id="inVetEdit" class="inp" placeholder="수의사 변경" autocomplete="off" title="선택한 환자의 담당 수의사 변경 (초성·영문 가능, Enter 저장)"></div>
+      <button id="btnVet" class="btn" title="선택한 환자의 담당 수의사 변경">변경</button>
       <input id="inMemo" class="inp" placeholder="간단한 메모를 입력하세요… (Enter 저장)" autocomplete="off">
       <button id="btnMemo" class="btn">메모 저장</button>
     </div>
@@ -312,10 +321,23 @@ async function saveMemo() {
 $('btnMemo').onclick = saveMemo;
 $('inMemo').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveMemo(); } });
 
+// ── 담당 수의사 변경 (12-03) ───────────────────
+async function saveVet() {
+  if (!selected || !patients[selected]) { toast('먼저 목록에서 환자를 선택하세요'); return; }
+  const p = patients[selected];
+  const vet = vetCanonical($('inVetEdit').value);
+  if (vet === (p.vet || '')) { toast('담당 수의사가 그대로입니다'); return; }
+  await store.update(selected, { vet });
+  toast(vet ? `${displayName(p)} 담당 수의사 → ${vetLabel(vet)}` : `${displayName(p)} 담당 수의사를 비웠습니다`);
+}
+$('btnVet').onclick = saveVet;
+setupAutocomplete($('inVetEdit'), () => SETTINGS.vets || [], { onEnter: saveVet, alias: (n) => vetLabel(n) });
+
 // ── 선택 ───────────────────────────────────
 function select(id) {
   selected = id;
   $('inMemo').value = id && patients[id] ? (patients[id].memo || '') : '';
+  $('inVetEdit').value = id && patients[id] ? (patients[id].vet || '') : '';
   render();
 }
 $('list').addEventListener('click', (e) => {
