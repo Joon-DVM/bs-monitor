@@ -483,10 +483,11 @@ export function parseCallMessage(msg) {
   const out = [];
   let header = '', lastReq = null;
   joinCallLines(text.split(/\r?\n/)).forEach((raw) => {
-    const line = raw.trim();
+    let line = raw.trim();
     if (!line) return;
-    const h = line.match(/^<\s*(.+?)\s*>$/);
-    if (h) { header = h[1]; lastReq = null; return; }
+    // 머리줄: '<내일 통화요청건>' 혼자 한 줄, 또는 '<내일통화요청건> 이승연(나나/…) - …'처럼 요청과 같은 줄 (12-03)
+    const h = line.match(/^<\s*([^<>]+?)\s*>\s*(.*)$/);
+    if (h) { header = h[1]; lastReq = null; line = h[2].trim(); if (!line) return; }
     if (line.startsWith('*')) { if (lastReq) lastReq.note = (lastReq.note ? lastReq.note + '\n' : '') + line.replace(/^\*\s*/, ''); return; }
     const m = matchCallLine(line);
     if (!m || /오늘/.test(header)) { lastReq = null; return; }
