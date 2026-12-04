@@ -138,10 +138,18 @@ export function setupCalls({ store, mount }) {
     if (store.mode !== 'firebase') return;
     try {
       if (!force && !(await store.tryLease(FLOW_LEASE, (SETTINGS.flowPollSec || 30) * 1000 - 2000))) { failCount = 0; setErr(''); return; }
+      if (first) return;   // 기존 요청 목록을 받기 전에는 같은 보호자 확인을 못 하므로 기다림
       const { messages } = await api('/api/flow-messages');
       for (const msg of messages) {
         for (const req of parseCallMessage(msg)) {
-          if (req.at < since) continue;
+          if (req.at < since || calls[req.id]) continue;
+          // 12-04: 같은 보호자·고양이의 미완료 요청이 이미 있으면 새 카드 대신 그 카드를 '재통화요청'으로 다시 살림
+          const target = mergeTarget(req);
+          if (target) {
+            const made = await store.ensureCall(req.id, { gone: true, at: req.at, mergedInto: target.id, owner: req.owner, pet: req.pet });
+            if (made) await store.updateCall(target.id, recallFields(target, req));
+            continue;
+          }
           await store.ensureCall(req.id, { ...req, status: 'open', createdAt: NOW });
         }
       }
@@ -152,6 +160,24 @@ export function setupCalls({ store, mount }) {
     }
   }
   if (store.mode === 'firebase') { sync(); setInterval(() => sync(), 10000); }
+
+  // ── 같은 보호자 재요청 합치기 (12-04) ──
+  const nameKey = (s) => String(s || '').replace(/\s+/g, '');
+  function mergeTarget(req) {
+    if (req.dueAt && req.dueAt > Date.now()) return null;   // 내일·지정일 예약 요청은 따로
+    const key = nameKey(req.owner) + '|' + nameKey(req.pet);
+    return Object.entries(calls).map(([id, c]) => ({ id, ...c }))
+      .filter((c) => c.status === 'open' && !isScheduled(c) && c.at < req.at && nameKey(c.owner) + '|' + nameKey(c.pet) === key)
+      .sort((a, b) => b.at - a.at)[0] || null;
+  }
+  function recallFields(c, req) {
+    const f = { recallAt: NOW, [`recalls/${req.id}/at`]: req.at, [`recalls/${req.id}/by`]: req.sender || '', [`recalls/${req.id}/reason`]: req.reason || '' };
+    const note = (req.note || '').trim();
+    if (note && !String(c.note || '').includes(note)) f.note = c.note ? `${c.note}\n${note}` : note;
+    if (!c.doctor && req.doctor) f.doctor = req.doctor;
+    if (!c.phone && req.phone) f.phone = req.phone;
+    return f;
+  }
 
   // ── 데이터 수신 ──
   store.onCalls((data) => {
@@ -201,8 +227,14 @@ export function setupCalls({ store, mount }) {
       callDue(c) ? (isScheduled(c)
         ? `<span class="ct ct-tm">📅 ${dueDayName(callDue(c), store.now())} 예약 · 오전 ${CALL_DUE_HOUR}시 알림</span>`
         : `<span class="ct ct-tm">📅 예약 통화 · ${fmtMD(c.at)} 접수</span>`) : '',
-      (() => { const ms = missList(c); if (!ms.length) return ''; const l = ms[ms.length - 1];
-        const hist = esc(ms.map((m) => `📵 ${fmtHM(m.at)} ${shortName(m.by)}${m.memo ? ' · ' + m.memo : ''}`).join('\n') + (c.recallAt ? `\n🔁 ${fmtHM(c.recallAt)} 재통화요청` : ''));
+      (() => { const ms = missList(c);
+        const rs = Object.values(c.recalls || {}).filter((r) => r && r.at).sort((a, b) => a.at - b.at);
+        const hist = esc([...ms.map((m) => ({ t: m.at, s: `📵 ${fmtHM(m.at)} 부재중 ${shortName(m.by)}${m.memo ? ' · ' + m.memo : ''}` })),
+          ...rs.map((r) => ({ t: r.at, s: `🔁 ${fmtHM(r.at)} 플로우 재요청 ${shortName(r.by)}${r.reason ? ' · ' + r.reason : ''}` })),
+          ...(c.recallAt && !rs.some((r) => Math.abs(r.at - c.recallAt) < 120000) ? [{ t: c.recallAt, s: `🔁 ${fmtHM(c.recallAt)} 재통화요청` }] : [])]
+          .sort((a, b) => a.t - b.t).map((x) => x.s).join('\n'));
+        if (!ms.length) return c.recallAt ? `<span class="ct ct-recall" title="${hist}">🔁 재요청 · ${fmtHM(c.recallAt)}</span>` : '';
+        const l = ms[ms.length - 1];
         return isMissed(c)
           ? `<span class="ct ct-miss" title="${hist}">📵 부재중${ms.length > 1 ? ` ${ms.length}회` : ''} · ${fmtHM(l.at)} ${esc(vetLabel(shortName(l.by)))}</span>`
           : `<span class="ct ct-recall" title="${hist}">🔁 부재후 재통화요청${ms.length > 1 ? ` (부재 ${ms.length}회)` : ''} · ${fmtHM(c.recallAt)}</span>`; })(),

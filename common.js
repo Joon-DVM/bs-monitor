@@ -143,7 +143,7 @@ function createLocalStore() {
     async ping() { return 0; },
     // 통화 요청 (플로우 연동)
     onCalls(cb) { callListeners.add(cb); cb(clone(state.calls || {})); },
-    async ensureCall(id, obj) { state.calls = state.calls || {}; if (state.calls[id]) return; state.calls[id] = resolveNow(obj, Date.now()); commit(); },
+    async ensureCall(id, obj) { state.calls = state.calls || {}; if (state.calls[id]) return false; state.calls[id] = resolveNow(obj, Date.now()); commit(); return true; },
     async updateCall(id, fields) { const c = (state.calls || {})[id]; if (!c) return; const t = Date.now(); for (const k in fields) setPath(c, k, resolveNow(fields[k], t)); commit(); },
     async tryLease() { return false; },
     // 여러 건을 한 번에: { patients: {id: null}, calls: {id: 값 또는 null} }
@@ -209,7 +209,8 @@ async function createFirebaseStore() {
     onCalls(cb) { return onValue(ref(db, 'bsm/calls'), (s) => cb(s.val() || {})); },
     async ensureCall(id, obj) {
       const ts = serverTimestamp();
-      await runTransaction(ref(db, `bsm/calls/${id}`), (cur) => (cur === null ? resolveNow(obj, ts) : undefined));
+      const r = await runTransaction(ref(db, `bsm/calls/${id}`), (cur) => (cur === null ? resolveNow(obj, ts) : undefined));
+      return !!(r && r.committed);   // 새로 만들었으면 true
     },
     async updateCall(id, fields) {
       const ts = serverTimestamp(); const u = {};
