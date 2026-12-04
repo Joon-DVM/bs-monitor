@@ -55,7 +55,7 @@ function describe(c, now) {
   if (c.sender) parts.push(`올린 사람: ${L.shortName(c.sender)}`);
   if (due && due > now) parts.push(`예약 통화(${L.fmtMDHM(due)} 알림 예정)`);
   const ms = Object.values(c.misses || {}).filter((m) => m && m.at).sort((x, y) => x.at - y.at);
-  if (ms.length) parts.push(`부재중 ${ms.length}회 (마지막 ${L.fmtHM(ms[ms.length - 1].at)} ${L.shortName(ms[ms.length - 1].by)})`);
+  if (ms.length) parts.push(`부재중 ${ms.length}회 (마지막 ${L.fmtHM(ms[ms.length - 1].at)} ${L.shortName(ms[ms.length - 1].by)})${c.recallAt && c.recallAt > ms[ms.length - 1].at ? ` → ${L.fmtHM(c.recallAt)} 부재후 재통화요청` : ''}`);
   let s = '- ' + parts.join(' · ');
   if (c.note) s += `\n  문의사항: ${String(c.note).replace(/\n/g, ' / ')}`;
   return s;

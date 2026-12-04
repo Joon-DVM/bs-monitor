@@ -29,6 +29,8 @@ export function completionText(c, who, memo) {
 //   📵 부재중 – 보호자(고양이) by 시도한 사람 : 용건 (2회째)
 //   메모: 문자 남김
 export const missList = (c) => Object.values(c.misses || {}).filter((m) => m && m.at).sort((a, b) => a.at - b.at);
+// 지금 '부재중' 상태인지: 마지막 부재중이 [재통화요청](recallAt) 뒤에 있으면 부재중 (12-04)
+export const isMissed = (c) => { const ms = missList(c); return ms.length > 0 && ms[ms.length - 1].at > (c.recallAt || 0); };
 export function missText(c, who, memo) {
   const reason = (c.reason || '').trim();
   const n = missList(c).length + 1;
@@ -156,6 +158,15 @@ export function setupCalls({ store, mount }) {
     const prev = calls;
     calls = data || {};
     for (const [id, c] of Object.entries(calls)) {
+      const pr = (prev[id] && prev[id].recallAt) || 0;
+      if (!first && prev[id] && c.status === 'open' && c.recallAt && c.recallAt - pr > 60000) {   // 재통화요청 (서버 시각 보정으로 두 번 오는 것 무시)
+        seenAt.set(id, Date.now());
+        Sound.play('phone');
+        toast(`🔁 부재후 재통화요청 — ${c.owner}(${c.pet})${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
+        desktopNotify('🔁 부재후 재통화요청', `${c.owner}(${c.pet}) ${c.reason || ''}${c.doctor ? ' / ' + shortName(c.doctor) : ''}`);
+        setTimeout(render, SHOW_NEW_MS + 200);
+        continue;
+      }
       if (seenAt.has(id)) continue;
       const isNew = !first && !prev[id] && c.status === 'open' && !isScheduled(c);
       seenAt.set(id, isNew ? Date.now() : 0);
@@ -191,7 +202,10 @@ export function setupCalls({ store, mount }) {
         ? `<span class="ct ct-tm">📅 ${dueDayName(callDue(c), store.now())} 예약 · 오전 ${CALL_DUE_HOUR}시 알림</span>`
         : `<span class="ct ct-tm">📅 예약 통화 · ${fmtMD(c.at)} 접수</span>`) : '',
       (() => { const ms = missList(c); if (!ms.length) return ''; const l = ms[ms.length - 1];
-        return `<span class="ct ct-miss" title="${esc(ms.map((m) => `${fmtHM(m.at)} ${shortName(m.by)}${m.memo ? ' · ' + m.memo : ''}`).join('\n'))}">📵 부재중${ms.length > 1 ? ` ${ms.length}회` : ''} · ${fmtHM(l.at)} ${esc(vetLabel(shortName(l.by)))}</span>`; })(),
+        const hist = esc(ms.map((m) => `📵 ${fmtHM(m.at)} ${shortName(m.by)}${m.memo ? ' · ' + m.memo : ''}`).join('\n') + (c.recallAt ? `\n🔁 ${fmtHM(c.recallAt)} 재통화요청` : ''));
+        return isMissed(c)
+          ? `<span class="ct ct-miss" title="${hist}">📵 부재중${ms.length > 1 ? ` ${ms.length}회` : ''} · ${fmtHM(l.at)} ${esc(vetLabel(shortName(l.by)))}</span>`
+          : `<span class="ct ct-recall" title="${hist}">🔁 부재후 재통화요청${ms.length > 1 ? ` (부재 ${ms.length}회)` : ''} · ${fmtHM(c.recallAt)}</span>`; })(),
     ].join('');
     const form = formId === c.id ? formHtml(c) : '';
     return `<div class="call-card${formId === c.id ? ' editing' : ''}" data-id="${esc(c.id)}">
@@ -199,7 +213,9 @@ export function setupCalls({ store, mount }) {
       <div class="cc-r">${esc(c.reason)}${c.phone ? ` · <span class="cc-ph">${esc(c.phone)}</span>` : ''}</div>
       ${c.note ? `<div class="cc-note">* ${esc(c.note)}</div>` : ''}
       <div class="cc-m">요청 ${fmtHM(c.at)} · ${esc(c.sender || '')} · <span class="tick" data-k="ago" data-t="${c.at}"></span> 전</div>
-      ${form || `<div class="cc-acts"><button class="btn ok" data-cact="open" data-id="${esc(c.id)}">✓ 통화 완료</button><button class="btn miss" data-cact="missOpen" data-id="${esc(c.id)}" title="콜백했지만 보호자가 받지 않음 — 플로우에 부재중을 남기고 요청은 그대로 둡니다">📵 부재중</button><button class="btn" data-cact="flowdone" data-id="${esc(c.id)}" title="플로우 채팅방에서 이미 '통완'으로 처리한 건을 목록에서 정리합니다 (플로우에는 아무것도 올리지 않음)">플로우에서 이미 완료됨</button></div>`}
+      ${form || `<div class="cc-acts"><button class="btn ok" data-cact="open" data-id="${esc(c.id)}">✓ 통화 완료</button>${isMissed(c)
+        ? `<button class="btn recall" data-cact="recall" data-id="${esc(c.id)}" title="부재를 확인했고 다시 전화해야 함 — 통화요청을 다시 시작합니다 (모든 모니터에 알림·깜빡임)">🔁 부재확인 후 재통화요청</button>`
+        : `<button class="btn miss" data-cact="missOpen" data-id="${esc(c.id)}" title="콜백했지만 보호자가 받지 않음 — 플로우에 부재중을 남기고 요청은 그대로 둡니다">📵 부재중</button>`}<button class="btn" data-cact="flowdone" data-id="${esc(c.id)}" title="플로우 채팅방에서 이미 '통완'으로 처리한 건을 목록에서 정리합니다 (플로우에는 아무것도 올리지 않음)">플로우에서 이미 완료됨</button></div>`}
     </div>`;
   }
   function formHtml(c) {
@@ -236,7 +252,7 @@ export function setupCalls({ store, mount }) {
     // 펼쳐 보일 요청: [보기]를 누른 상태면 전부, 아니면 30초 안에 들어온 가장 최근 1건 (+ 완료 입력 중인 건)
     const nowL = Date.now();
     // 12-04: 부재중 처리한 요청은 펼침·깜빡임에서 뺌 (미완료로는 남고 기록·건수는 그대로)
-    const fresh = open.filter((c) => !missList(c).length && nowL - (seenAt.get(c.id) || 0) < SHOW_NEW_MS).sort((a, b) => (seenAt.get(b.id) - seenAt.get(a.id)) || (b.at - a.at))[0];
+    const fresh = open.filter((c) => !isMissed(c) && nowL - (seenAt.get(c.id) || 0) < SHOW_NEW_MS).sort((a, b) => (seenAt.get(b.id) - seenAt.get(a.id)) || (b.at - a.at))[0];
     if (!open.length) showOpen = false;
     if (!sched.length) showSched = false;
     // 미완료(오늘 할 통화)와 예약(내일·지정일)은 따로 펼침
@@ -249,15 +265,15 @@ export function setupCalls({ store, mount }) {
     for (const c of sched) { const k = dueDayName(callDue(c), nowS); const g = schedDays.find((x) => x.k === k); if (g) g.n++; else schedDays.push({ k, n: 1 }); }
     // 미완료 요청을 담당자별로 세어 진료 카드의 수의사 배지와 같은 모양으로 (예: Joon 1건 · Jo 2건)
     const byDoc = new Map();
-    for (const c of open) { if (missList(c).length) continue;   // 12-04: 부재중은 담당자별 건수에서 뺌
+    for (const c of open) { if (isMissed(c)) continue;   // 12-04: 부재중은 담당자별 건수에서 뺌
       const k = c.doctor ? vetLabel(shortName(c.doctor)) : '담당 미지정'; byDoc.set(k, (byDoc.get(k) || 0) + 1); }
     const docOrder = (SETTINGS.vets || []).map((n) => vetLabel(n));
     const byDocHtml = [...byDoc.entries()]
       .sort((a, b) => ((docOrder.indexOf(a[0]) + 1 || 99) - (docOrder.indexOf(b[0]) + 1 || 99)) || a[0].localeCompare(b[0], 'ko'))
       .map(([k, n]) => `<span class="vet">${esc(k)} ${n}건</span>`).join('');
-    const blink = open.some((c) => !missList(c).length);
+    const blink = open.some((c) => !isMissed(c));
     // 12-04: 부재중은 따로 셈 → '미완료 통화요청 2건 · 부재중 1건' / 부재중만 있으면 '부재중 1건'
-    const nMiss = open.filter((c) => missList(c).length).length, nNew = open.length - nMiss;
+    const nMiss = open.filter((c) => isMissed(c)).length, nNew = open.length - nMiss;
     const openLabel = [nNew ? `미완료 통화요청 ${nNew}건` : '', nMiss ? `📵 부재중 ${nMiss}건` : ''].filter(Boolean).join(' · ');
     mount.innerHTML = `<div class="calls${blink ? ' pending' : ''}">
       <div class="calls-h"><b>📞 플로우 통화 요청</b>
@@ -310,6 +326,13 @@ export function setupCalls({ store, mount }) {
     if (act === 'toggleSched') { showSched = !showSched; render(); return; }
     if (act === 'cancel') { formId = null; formMode = 'done'; render(); return; }
     if (act === 'open') { formId = id; formMode = 'done'; render(); mount.querySelector('.cc-who')?.focus(); return; }
+    if (act === 'recall') {   // 부재확인 후 재통화요청 → 다시 통화요청 시작 (깜빡임·담당자 배지·10분 펼침·알림)
+      b.disabled = true;
+      seenAt.set(id, Date.now()); showOpen = false;   // 이 PC에서도 바로 10분 펼침
+      await store.updateCall(id, { recallAt: NOW });
+      render();
+      return;
+    }
     if (act === 'missOpen') { formId = id; formMode = 'missed'; render(); mount.querySelector('.cc-who')?.focus(); return; }
     if (act === 'sendMiss') {
       const sel = mount.querySelector('.cc-who').value;

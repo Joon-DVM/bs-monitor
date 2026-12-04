@@ -101,6 +101,8 @@ body.dark .calls.pending { animation-name: callsBlinkDark; }
 .ct-in { background: #fee2e2; color: #991b1b; }
 .ct-tm { background: #fef3c7; color: #92400e; }
 .ct-miss { background: #ede9fe; color: #5b21b6; }
+.ct-recall { background: #ffedd5; color: #9a3412; }
+.btn.recall { background: #fff7ed; border-color: #fdba74; color: #9a3412; }
 .btn.miss { background: #f5f3ff; border-color: #c4b5fd; color: #5b21b6; }
 .cc-form.missed { border-left: 3px solid #8b5cf6; padding-left: 8px; }
 .cc-mode { font-size: 13px; font-weight: 800; color: #5b21b6; }
@@ -117,6 +119,8 @@ body.dark .cc-doc { background: #0c4a6e; color: #e0f2fe; }
 body.dark .ct-in { background: #7f1d1d; color: #fee2e2; }
 body.dark .ct-tm { background: #78350f; color: #fef3c7; }
 body.dark .ct-miss { background: #4c1d95; color: #ede9fe; }
+body.dark .ct-recall { background: #7c2d12; color: #ffedd5; }
+body.dark .btn.recall { background: #431407; border-color: #c2410c; color: #fed7aa; }
 body.dark .btn.miss { background: #2e1065; border-color: #7c3aed; color: #ddd6fe; }
 body.dark .cc-mode { color: #c4b5fd; }
 
