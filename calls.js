@@ -235,7 +235,8 @@ export function setupCalls({ store, mount }) {
     } : null;
     // 펼쳐 보일 요청: [보기]를 누른 상태면 전부, 아니면 30초 안에 들어온 가장 최근 1건 (+ 완료 입력 중인 건)
     const nowL = Date.now();
-    const fresh = open.filter((c) => nowL - (seenAt.get(c.id) || 0) < SHOW_NEW_MS).sort((a, b) => (seenAt.get(b.id) - seenAt.get(a.id)) || (b.at - a.at))[0];
+    // 12-04: 부재중 처리한 요청은 펼침·깜빡임에서 뺌 (미완료로는 남고 기록·건수는 그대로)
+    const fresh = open.filter((c) => !missList(c).length && nowL - (seenAt.get(c.id) || 0) < SHOW_NEW_MS).sort((a, b) => (seenAt.get(b.id) - seenAt.get(a.id)) || (b.at - a.at))[0];
     if (!open.length) showOpen = false;
     if (!sched.length) showSched = false;
     // 미완료(오늘 할 통화)와 예약(내일·지정일)은 따로 펼침
@@ -253,7 +254,8 @@ export function setupCalls({ store, mount }) {
     const byDocHtml = [...byDoc.entries()]
       .sort((a, b) => ((docOrder.indexOf(a[0]) + 1 || 99) - (docOrder.indexOf(b[0]) + 1 || 99)) || a[0].localeCompare(b[0], 'ko'))
       .map(([k, n]) => `<span class="vet">${esc(k)} ${n}건</span>`).join('');
-    mount.innerHTML = `<div class="calls${open.length ? ' pending' : ''}">
+    const blink = open.some((c) => !missList(c).length);
+    mount.innerHTML = `<div class="calls${blink ? ' pending' : ''}">
       <div class="calls-h"><b>📞 플로우 통화 요청</b>
         ${byDocHtml ? `<span class="calls-by">${byDocHtml}</span>` : ''}
         ${syncError ? `<span class="calls-err" title="${esc(syncError)}">⚠ 플로우 연결 오류: ${esc(syncError)}</span>` : ''}
@@ -317,7 +319,7 @@ export function setupCalls({ store, mount }) {
         if (store.mode === 'firebase') await api('/api/flow-complete', { method: 'POST', body: JSON.stringify({ text }) });
         const k = 'm' + Date.now();
         await store.updateCall(id, { [`misses/${k}/at`]: NOW, [`misses/${k}/by`]: who, [`misses/${k}/memo`]: memo });
-        formId = null; formMode = 'done'; render();
+        formId = null; formMode = 'done'; showOpen = false; seenAt.set(id, 0); render();   // 부재중 → 창 접기
         toast(store.mode === 'firebase' ? '플로우에 부재중을 올렸습니다 (요청은 미완료로 남아 있음)' : '데모: 부재중 기록 (플로우에는 올리지 않음)');
       } catch (err) {
         b.disabled = false; b.textContent = '플로우에 부재중 올리기';
