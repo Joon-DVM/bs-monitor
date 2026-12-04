@@ -100,6 +100,10 @@ body.dark .calls.pending { animation-name: callsBlinkDark; }
 .ct { font-size: 12px; font-weight: 800; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
 .ct-in { background: #fee2e2; color: #991b1b; }
 .ct-tm { background: #fef3c7; color: #92400e; }
+.ct-miss { background: #ede9fe; color: #5b21b6; }
+.btn.miss { background: #f5f3ff; border-color: #c4b5fd; color: #5b21b6; }
+.cc-form.missed { border-left: 3px solid #8b5cf6; padding-left: 8px; }
+.cc-mode { font-size: 13px; font-weight: 800; color: #5b21b6; }
 .cc-r { font-size: 14px; font-weight: 700; }
 .cc-ph { font-weight: 600; color: var(--muted); user-select: all; }
 .cc-note { font-size: 13px; color: var(--muted); white-space: pre-wrap; }
@@ -112,6 +116,9 @@ body.dark .calls.pending { animation-name: callsBlinkDark; }
 body.dark .cc-doc { background: #0c4a6e; color: #e0f2fe; }
 body.dark .ct-in { background: #7f1d1d; color: #fee2e2; }
 body.dark .ct-tm { background: #78350f; color: #fef3c7; }
+body.dark .ct-miss { background: #4c1d95; color: #ede9fe; }
+body.dark .btn.miss { background: #2e1065; border-color: #7c3aed; color: #ddd6fe; }
+body.dark .cc-mode { color: #c4b5fd; }
 
 /* 확인 창 */
 .confirm-bg { position: fixed; inset: 0; background: rgba(10,14,22,.55); display: grid; place-items: center; z-index: 120; }

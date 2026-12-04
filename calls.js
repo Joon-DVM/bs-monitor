@@ -25,6 +25,18 @@ export function completionText(c, who, memo) {
   return lines.join('\n');
 }
 
+// 부재중 (12-04): 콜백했는데 보호자가 안 받음 → 플로우에 남기고 요청은 미완료로 둠
+//   📵 부재중 – 보호자(고양이) by 시도한 사람 : 용건 (2회째)
+//   메모: 문자 남김
+export const missList = (c) => Object.values(c.misses || {}).filter((m) => m && m.at).sort((a, b) => a.at - b.at);
+export function missText(c, who, memo) {
+  const reason = (c.reason || '').trim();
+  const n = missList(c).length + 1;
+  const lines = [`📵 부재중 – ${c.owner}(${c.pet}) by ${shortName(who)}${reason ? ` : ${reason}` : ''}${n > 1 ? ` (${n}회째)` : ''}`];
+  if (memo) lines.push(`메모: ${memo}`);
+  return lines.join('\n');
+}
+
 // 통화요청 인식 방식을 고치면 이 번호를 올림 → 새로고침 안 한 예전 화면이 확인 담당을 차지해도
 // 새 화면이 따로 확인함 (예전 화면은 예전 방식대로 계속 확인, 같은 요청은 한 번만 저장됨)
 const FLOW_LEASE = 'flowSync_p3';
@@ -72,6 +84,7 @@ const msgLine = (m) => `${fmtHM(m.atMs)} ${m.sender}: ${String(m.text || '').rep
 export function setupCalls({ store, mount }) {
   if (!mount) return;
   let calls = {}, first = true, formId = null, syncError = '', showDone = false, showOpen = false, showSched = false;
+  let formMode = 'done';   // 'done' = 통화 완료, 'missed' = 부재중
   let openShown = false, freshShownId = null;
   // 새 요청은 SHOW_NEW_MS(10분) 동안만 펼쳐 보이고(가장 최근 1건), 그 뒤엔 접힘 → [미완료 통화요청 n건 보기]
   const SHOW_NEW_MS = 10 * 60 * 1000;
@@ -165,6 +178,7 @@ export function setupCalls({ store, mount }) {
       const d = String(c.doctor || '').replace(/\s*(대표)?(원장님|선생님|원장|쌤)\s*$/, '').trim();
       if (d && d.length <= 5 && !/통화|가능/.test(d)) names.add(d);
       if (c.doneBy) names.add(c.doneBy);
+      for (const m of missList(c)) if (m.by) names.add(m.by);
     }
     return [...names];
   }
@@ -176,6 +190,8 @@ export function setupCalls({ store, mount }) {
       callDue(c) ? (isScheduled(c)
         ? `<span class="ct ct-tm">📅 ${dueDayName(callDue(c), store.now())} 예약 · 오전 ${CALL_DUE_HOUR}시 알림</span>`
         : `<span class="ct ct-tm">📅 예약 통화 · ${fmtMD(c.at)} 접수</span>`) : '',
+      (() => { const ms = missList(c); if (!ms.length) return ''; const l = ms[ms.length - 1];
+        return `<span class="ct ct-miss" title="${esc(ms.map((m) => `${fmtHM(m.at)} ${shortName(m.by)}${m.memo ? ' · ' + m.memo : ''}`).join('\n'))}">📵 부재중${ms.length > 1 ? ` ${ms.length}회` : ''} · ${fmtHM(l.at)} ${esc(vetLabel(shortName(l.by)))}</span>`; })(),
     ].join('');
     const form = formId === c.id ? formHtml(c) : '';
     return `<div class="call-card${formId === c.id ? ' editing' : ''}" data-id="${esc(c.id)}">
@@ -183,7 +199,7 @@ export function setupCalls({ store, mount }) {
       <div class="cc-r">${esc(c.reason)}${c.phone ? ` · <span class="cc-ph">${esc(c.phone)}</span>` : ''}</div>
       ${c.note ? `<div class="cc-note">* ${esc(c.note)}</div>` : ''}
       <div class="cc-m">요청 ${fmtHM(c.at)} · ${esc(c.sender || '')} · <span class="tick" data-k="ago" data-t="${c.at}"></span> 전</div>
-      ${form || `<div class="cc-acts"><button class="btn ok" data-cact="open" data-id="${esc(c.id)}">✓ 통화 완료</button><button class="btn" data-cact="flowdone" data-id="${esc(c.id)}" title="플로우 채팅방에서 이미 '통완'으로 처리한 건을 목록에서 정리합니다 (플로우에는 아무것도 올리지 않음)">플로우에서 이미 완료됨</button></div>`}
+      ${form || `<div class="cc-acts"><button class="btn ok" data-cact="open" data-id="${esc(c.id)}">✓ 통화 완료</button><button class="btn miss" data-cact="missOpen" data-id="${esc(c.id)}" title="콜백했지만 보호자가 받지 않음 — 플로우에 부재중을 남기고 요청은 그대로 둡니다">📵 부재중</button><button class="btn" data-cact="flowdone" data-id="${esc(c.id)}" title="플로우 채팅방에서 이미 '통완'으로 처리한 건을 목록에서 정리합니다 (플로우에는 아무것도 올리지 않음)">플로우에서 이미 완료됨</button></div>`}
     </div>`;
   }
   function formHtml(c) {
@@ -192,10 +208,14 @@ export function setupCalls({ store, mount }) {
     const opts = ['<option value="">처리자 선택 (필수)</option>']
       .concat(list.map((n) => `<option ${n === last ? 'selected' : ''}>${esc(n)}</option>`))
       .concat(['<option value="__other">직접 입력…</option>']).join('');
-    return `<div class="cc-form">
-      <div class="cc-row"><select class="inp cc-who">${opts}</select><input class="inp cc-who-other" placeholder="처리자 이름" style="display:none"></div>
-      <div class="cc-row"><input class="inp cc-memo" placeholder="통화 메모 (선택) — 예: 동일 용량 확인 안내"></div>
-      <div class="cc-row"><button class="btn ok" data-cact="send" data-id="${esc(c.id)}">플로우에 완료 올리기</button><button class="btn" data-cact="cancel">취소</button></div>
+    const miss = formMode === 'missed';
+    return `<div class="cc-form${miss ? ' missed' : ''}">
+      ${miss ? '<div class="cc-mode">📵 부재중 — 전화한 사람을 골라 주세요 (요청은 미완료로 남음)</div>' : ''}
+      <div class="cc-row"><select class="inp cc-who">${opts.replace('처리자 선택 (필수)', miss ? '전화한 사람 선택 (필수)' : '처리자 선택 (필수)')}</select><input class="inp cc-who-other" placeholder="${miss ? '전화한 사람 이름' : '처리자 이름'}" style="display:none"></div>
+      <div class="cc-row"><input class="inp cc-memo" placeholder="${miss ? '메모 (선택) — 예: 문자 남김, 30분 뒤 다시 전화' : '통화 메모 (선택) — 예: 동일 용량 확인 안내'}"></div>
+      <div class="cc-row">${miss
+        ? `<button class="btn miss" data-cact="sendMiss" data-id="${esc(c.id)}">플로우에 부재중 올리기</button>`
+        : `<button class="btn ok" data-cact="send" data-id="${esc(c.id)}">플로우에 완료 올리기</button>`}<button class="btn" data-cact="cancel">취소</button></div>
     </div>`;
   }
 
@@ -267,7 +287,7 @@ export function setupCalls({ store, mount }) {
   });
   mount.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing && e.target.classList.contains('cc-memo')) {
-      e.preventDefault(); mount.querySelector('[data-cact="send"]')?.click();
+      e.preventDefault(); mount.querySelector('[data-cact="send"], [data-cact="sendMiss"]')?.click();
     }
   });
   mount.addEventListener('click', async (e) => {
@@ -282,8 +302,29 @@ export function setupCalls({ store, mount }) {
       render(); return;
     }
     if (act === 'toggleSched') { showSched = !showSched; render(); return; }
-    if (act === 'cancel') { formId = null; render(); return; }
-    if (act === 'open') { formId = id; render(); mount.querySelector('.cc-who')?.focus(); return; }
+    if (act === 'cancel') { formId = null; formMode = 'done'; render(); return; }
+    if (act === 'open') { formId = id; formMode = 'done'; render(); mount.querySelector('.cc-who')?.focus(); return; }
+    if (act === 'missOpen') { formId = id; formMode = 'missed'; render(); mount.querySelector('.cc-who')?.focus(); return; }
+    if (act === 'sendMiss') {
+      const sel = mount.querySelector('.cc-who').value;
+      const who = (sel === '__other' ? mount.querySelector('.cc-who-other').value : sel).trim();
+      const memo = mount.querySelector('.cc-memo').value.trim();
+      if (!who) { toast('전화한 사람을 선택해 주세요'); mount.querySelector('.cc-who').focus(); return; }
+      lsSet(STAFF_KEY, who);
+      const text = missText(c, who, memo);
+      b.disabled = true; b.textContent = '올리는 중…';
+      try {
+        if (store.mode === 'firebase') await api('/api/flow-complete', { method: 'POST', body: JSON.stringify({ text }) });
+        const k = 'm' + Date.now();
+        await store.updateCall(id, { [`misses/${k}/at`]: NOW, [`misses/${k}/by`]: who, [`misses/${k}/memo`]: memo });
+        formId = null; formMode = 'done'; render();
+        toast(store.mode === 'firebase' ? '플로우에 부재중을 올렸습니다 (요청은 미완료로 남아 있음)' : '데모: 부재중 기록 (플로우에는 올리지 않음)');
+      } catch (err) {
+        b.disabled = false; b.textContent = '플로우에 부재중 올리기';
+        toast('플로우에 올리지 못했습니다: ' + (err.message || err), { ms: 8000 });
+      }
+      return;
+    }
     if (!c) return;
     if (act === 'flowdone') {
       // 플로우 방에서 이 요청의 통화완료 메시지를 먼저 찾아봄 → 있으면 목록만 정리, 없으면 완료를 올릴지 물어봄
@@ -314,7 +355,7 @@ export function setupCalls({ store, mount }) {
         message: `플로우 통화요청방에서 ${c.owner}(${c.pet}) 통화완료 메시지를 찾지 못했습니다.\n플로우에 통화완료를 올릴까요?`,
         ok: '올리기 (처리자 선택)', cancel: '취소',
       });
-      if (post) { formId = id; render(); setTimeout(() => mount.querySelector('.cc-who')?.focus(), 50); }
+      if (post) { formId = id; formMode = 'done'; render(); setTimeout(() => mount.querySelector('.cc-who')?.focus(), 50); }
       return;
     }
     if (act === 'send') {
