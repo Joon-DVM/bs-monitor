@@ -249,7 +249,8 @@ export function setupCalls({ store, mount }) {
     for (const c of sched) { const k = dueDayName(callDue(c), nowS); const g = schedDays.find((x) => x.k === k); if (g) g.n++; else schedDays.push({ k, n: 1 }); }
     // 미완료 요청을 담당자별로 세어 진료 카드의 수의사 배지와 같은 모양으로 (예: Joon 1건 · Jo 2건)
     const byDoc = new Map();
-    for (const c of open) { const k = c.doctor ? vetLabel(shortName(c.doctor)) : '담당 미지정'; byDoc.set(k, (byDoc.get(k) || 0) + 1); }
+    for (const c of open) { if (missList(c).length) continue;   // 12-04: 부재중은 담당자별 건수에서 뺌
+      const k = c.doctor ? vetLabel(shortName(c.doctor)) : '담당 미지정'; byDoc.set(k, (byDoc.get(k) || 0) + 1); }
     const docOrder = (SETTINGS.vets || []).map((n) => vetLabel(n));
     const byDocHtml = [...byDoc.entries()]
       .sort((a, b) => ((docOrder.indexOf(a[0]) + 1 || 99) - (docOrder.indexOf(b[0]) + 1 || 99)) || a[0].localeCompare(b[0], 'ko'))
