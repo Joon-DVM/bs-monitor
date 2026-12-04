@@ -255,12 +255,15 @@ export function setupCalls({ store, mount }) {
       .sort((a, b) => ((docOrder.indexOf(a[0]) + 1 || 99) - (docOrder.indexOf(b[0]) + 1 || 99)) || a[0].localeCompare(b[0], 'ko'))
       .map(([k, n]) => `<span class="vet">${esc(k)} ${n}건</span>`).join('');
     const blink = open.some((c) => !missList(c).length);
+    // 12-04: 부재중은 따로 셈 → '미완료 통화요청 2건 · 부재중 1건' / 부재중만 있으면 '부재중 1건'
+    const nMiss = open.filter((c) => missList(c).length).length, nNew = open.length - nMiss;
+    const openLabel = [nNew ? `미완료 통화요청 ${nNew}건` : '', nMiss ? `📵 부재중 ${nMiss}건` : ''].filter(Boolean).join(' · ');
     mount.innerHTML = `<div class="calls${blink ? ' pending' : ''}">
       <div class="calls-h"><b>📞 플로우 통화 요청</b>
         ${byDocHtml ? `<span class="calls-by">${byDocHtml}</span>` : ''}
         ${syncError ? `<span class="calls-err" title="${esc(syncError)}">⚠ 플로우 연결 오류: ${esc(syncError)}</span>` : ''}
         <span class="cc-sp"></span>
-        ${open.length ? `<button class="btn calls-tg calls-open-tg" data-cact="toggleOpen">미완료 통화요청 ${open.length}건 ${openShown ? '숨기기' : '보기'}</button>` : ''}
+        ${open.length ? `<button class="btn calls-tg calls-open-tg${nMiss && !nNew ? ' miss' : ''}" data-cact="toggleOpen">${openLabel} ${openShown ? '숨기기' : '보기'}</button>` : ''}
         ${sched.length ? `<button class="calls-sched${showSched ? ' on' : ''}" data-cact="toggleSched" title="그날 오전 ${CALL_DUE_HOUR}시에 알림이 울리고 미완료 통화요청으로 바뀝니다 (누르면 ${showSched ? '숨기기' : '보기'})">📅 예약 통화 · ${schedDays.map((g) => `${esc(g.k)} ${g.n}건`).join(' · ')}</button>` : ''}
         ${done.length ? `<button class="btn calls-tg" data-cact="toggleDone">오늘 완료 ${done.length}건 ${showDone ? '숨기기' : '보기'}</button>` : ''}</div>
       ${shown.length ? `<div class="calls-list">${shown.map(card).join('')}</div>` : open.length ? '' : `<div class="calls-empty">${sched.length ? '오늘 남은 통화 요청이 없습니다' : '남은 통화 요청이 없습니다'}</div>`}
