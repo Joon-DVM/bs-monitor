@@ -157,6 +157,7 @@
     </div>
   </div>
 
+  <div id="summary" class="summary"></div>
   <div class="card">
     <div class="lhead grid">
       <div>이름</div><div>상태</div><div class="c-el">경과 시간</div><div class="c-ack">의국 확인</div><div class="c-when" style="text-align:right">내원 시각</div>
@@ -177,7 +178,7 @@
 <script type="module">
 import {
   createStore, Sound, RepeatingAlarm, SETTINGS, STATUS, BUTTON_ROWS, WAIT_STATUSES, stayParts, isSilent, visitStart, setupRefresh,
-  alertOf, statusLabel, routeSteps, confirmDialog, DELETE_WARNING, SHOW_DONE_MS, startDailyCleanup, ackAlert, ackLabel, silentFirst, gridHtml, fitCards, setupAutocomplete, vetTag, vetCanonical, vetLabel, visitStatsHtml,
+  alertOf, statusLabel, routeSteps, confirmDialog, DELETE_WARNING, SHOW_DONE_MS, startDailyCleanup, ackAlert, ackLabel, silentFirst, gridHtml, summaryChips, sortBarHtml, sortCompare, loadSortMode, saveSortMode, fitCards, setupAutocomplete, vetTag, vetCanonical, vetLabel, visitStatsHtml,
   esc, displayName, fmtClock, fmtHM, fmtElapsed, fmtSec, waitLevel, logList, routeHtml, isToday, badgeStyle,
   toast, soundGate, loginScreen, desktopNotify, requestNotify, notifyState, NOW,
 } from './common.js';
@@ -362,10 +363,19 @@ $('callBanner').addEventListener('click', async (e) => {
 });
 
 // ── 렌더 ───────────────────────────────────
+// 조건 정렬 (12-05): 진료의별·내원시간별·상태별, 없으면 기본(내원 순)
+const SORT_KEY = 'bsm.sort.reception';
+let sortMode = loadSortMode(SORT_KEY);
+$('summary').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sort]'); if (!b) return;
+  sortMode = sortMode === b.dataset.sort ? '' : b.dataset.sort;   // 같은 버튼 다시 누르면 기본 정렬
+  saveSortMode(SORT_KEY, sortMode); render();
+});
 function sorted() {
+  const cmp = sortCompare(sortMode) || ((a, b) => visitStart(a) - visitStart(b));
   return Object.entries(patients).map(([id, p]) => ({ id, ...p }))
     .filter((p) => showDone || p.status !== '귀가')
-    .sort((a, b) => silentFirst(a, b) || ((a.status === '귀가') - (b.status === '귀가')) || (visitStart(a) - visitStart(b)));
+    .sort((a, b) => silentFirst(a, b) || ((a.status === '귀가') - (b.status === '귀가')) || cmp(a, b));
 }
 
 function render() {
@@ -431,7 +441,8 @@ function render() {
   const allP = Object.values(patients);
   const active = allP.filter((p) => p.status !== '귀가').length;
   const doneN = allP.length - active;
-  $('count').textContent = `원내 관리 중 ${active}명 · 귀가 ${doneN}명${showDone ? '' : ' (숨김)'}`;
+  $('summary').innerHTML = summaryChips(allP) + '<span class="sp"></span>' + sortBarHtml(sortMode);
+  $('count').textContent = `내원유지중 ${active}명 · 귀가 ${doneN}명${showDone ? '' : ' (숨김)'}`;
   $('btnShowDone').textContent = showDone ? '귀가 숨기기' : `귀가 보기 (${doneN})`;
 
   tick();

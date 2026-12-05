@@ -998,3 +998,43 @@ export function loginScreen(store, title) {
     store.auth.redirectError.then((err) => { if (err && !done) el.querySelector('#lg-msg').textContent = '로그인 실패: ' + (err.code || err.message); });
   });
 }
+
+// ── 현황 요약 + 조건 정렬 (12-05, 리셉션·의국 공용) ──────────────
+// 요약 칩: 내원유지중 / 상담·면회 대기 / 진료실 / 라운지 / 외출 (귀가 제외)
+export function summaryChips(list) {
+  const active = list.filter((p) => p.status !== '귀가');
+  if (!active.length) return '';
+  const cnt = (f) => active.filter(f).length;
+  return [
+    ['내원유지중', active.length],
+    ['상담·면회 대기', cnt((p) => STATUS[p.status]?.group === 'wait')],
+    ['진료실', cnt((p) => STATUS[p.status]?.group === 'room')],
+    ['라운지', cnt((p) => p.status === '라운지')],
+    ['외출', cnt((p) => p.status === '외출')],
+  ].map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join('');
+}
+// 정렬 버튼: 같은 버튼을 다시 누르면 기본 정렬로 (PC마다 기억)
+export const SORT_MODES = [['vet', '진료의별'], ['visit', '내원시간별'], ['status', '상태별']];
+export function sortBarHtml(mode) {
+  return `<span class="sortbar"><span class="sortlbl">정렬</span>${SORT_MODES.map(([k, l]) =>
+    `<button class="chip sortbtn${mode === k ? ' on' : ''}" data-sort="${k}" title="${mode === k ? '다시 누르면 기본 정렬' : l + ' 정렬'}">${l}</button>`).join('')}</span>`;
+}
+export function loadSortMode(key) { try { const v = localStorage.getItem(key); return SORT_MODES.some(([k]) => k === v) ? v : ''; } catch { return ''; } }
+export function saveSortMode(key, v) { try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch {} }
+// 정렬 비교 함수 (없으면 null → 화면별 기본 정렬)
+export function sortCompare(mode) {
+  const byVisit = (a, b) => visitStart(a) - visitStart(b);
+  if (mode === 'visit') return byVisit;
+  if (mode === 'vet') {
+    const vets = SETTINGS.vets || [];
+    const rank = (p) => { const v = vetCanonical(p.vet || ''); if (!v) return vets.length + 1; const i = vets.indexOf(v); return i < 0 ? vets.length : i; };
+    return (a, b) => (rank(a) - rank(b)) || String(vetCanonical(a.vet || '')).localeCompare(vetCanonical(b.vet || '')) || byVisit(a, b);
+  }
+  if (mode === 'status') {
+    const order = Object.keys(STATUS);
+    const key = (p) => statusLabel(p);
+    const st = (p) => { const i = order.indexOf(p.status); return i < 0 ? order.length : i; };
+    return (a, b) => (groupRank(a.status) - groupRank(b.status)) || (st(a) - st(b)) || key(a).localeCompare(key(b)) || byVisit(a, b);
+  }
+  return null;
+}

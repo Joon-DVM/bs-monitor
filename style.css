@@ -130,3 +130,14 @@ body.dark .cc-mode { color: #c4b5fd; }
 .confirm-t { font-size: 18px; font-weight: 900; margin-bottom: 8px; }
 .confirm-m { font-size: 15px; line-height: 1.55; color: #334155; }
 .confirm-a { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+/* 현황 요약 칩 + 조건 정렬 버튼 (12-05, 리셉션·의국 공용) */
+.summary { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.summary .chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); }
+.summary .chip b { color: var(--text); }
+.summary .sp { flex: 1; }
+.sortbar { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.sortbar .sortlbl { font-size: 13px; color: var(--muted); font-weight: 700; margin-right: 2px; }
+.summary .sortbtn { cursor: pointer; font-weight: 700; color: var(--text); line-height: inherit; font-family: inherit; }
+.summary .sortbtn:hover { border-color: var(--sel); }
+.summary .sortbtn.on { background: var(--sel); border-color: var(--sel); color: #fff; }
