@@ -442,7 +442,7 @@ function render() {
   const active = allP.filter((p) => p.status !== '귀가').length;
   const doneN = allP.length - active;
   $('summary').innerHTML = summaryChips(allP) + '<span class="sp"></span>' + sortBarHtml(sortMode);
-  $('count').textContent = `내원유지중 ${active}명 · 귀가 ${doneN}명${showDone ? '' : ' (숨김)'}`;
+  $('count').textContent = `내원유지 ${active}명 · 귀가 ${doneN}명${showDone ? '' : ' (숨김)'}`;
   $('btnShowDone').textContent = showDone ? '귀가 숨기기' : `귀가 보기 (${doneN})`;
 
   tick();

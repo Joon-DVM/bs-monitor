@@ -1000,20 +1000,20 @@ export function loginScreen(store, title) {
 }
 
 // ── 현황 요약 + 조건 정렬 (12-05, 리셉션·의국 공용) ──────────────
-// 요약 칩 (12-05 16시): 내원유지중(귀가 전 전체) / 상담·면회 대기(진료·면회대기중) / 원내(귀가 전 중 라운지·외출 빼고 전부)
-//   / 면회(면회중) / 라운지 / 외출 / 귀가(오늘 귀가한 수, 지난 귀가는 자정에 정리)
+// 요약 칩 (12-05 16시): 내원유지(귀가 전 전체) / 라운지 / 외출 / 원내(귀가 전 중 라운지·외출 빼고 전부)
+//   / 상담면회대기(진료·면회대기중) / 면회(면회중) / 귀가(오늘 귀가한 수, 지난 귀가는 자정에 정리)
 export function summaryChips(list) {
   const active = list.filter((p) => p.status !== '귀가');
   const done = list.length - active.length;
   if (!list.length) return '';
   const cnt = (f) => active.filter(f).length;
   return [
-    ['내원유지중', active.length],
-    ['상담·면회 대기', cnt((p) => STATUS[p.status]?.group === 'wait')],
-    ['원내', cnt((p) => p.status !== '라운지' && p.status !== '외출')],
-    ['면회', cnt((p) => p.status === '면회중')],
+    ['내원유지', active.length],
     ['라운지', cnt((p) => p.status === '라운지')],
     ['외출', cnt((p) => p.status === '외출')],
+    ['원내', cnt((p) => p.status !== '라운지' && p.status !== '외출')],
+    ['상담면회대기', cnt((p) => STATUS[p.status]?.group === 'wait')],
+    ['면회', cnt((p) => p.status === '면회중')],
     ['귀가', done],
   ].map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join('');
 }
