@@ -1000,10 +1000,11 @@ export function loginScreen(store, title) {
 }
 
 // ── 현황 요약 + 조건 정렬 (12-05, 리셉션·의국 공용) ──────────────
-// 요약 칩: 내원유지중 / 상담·면회 대기 / 진료실 / 라운지 / 외출 (귀가 제외)
+// 요약 칩: 내원유지중 / 상담·면회 대기 / 진료실 / 라운지 / 외출 (여기까지 귀가 제외) / 귀가 (12-05)
 export function summaryChips(list) {
   const active = list.filter((p) => p.status !== '귀가');
-  if (!active.length) return '';
+  const done = list.length - active.length;   // 오늘 귀가 (지난 귀가는 자정에 정리됨)
+  if (!list.length) return '';
   const cnt = (f) => active.filter(f).length;
   return [
     ['내원유지중', active.length],
@@ -1011,6 +1012,7 @@ export function summaryChips(list) {
     ['진료실', cnt((p) => STATUS[p.status]?.group === 'room')],
     ['라운지', cnt((p) => p.status === '라운지')],
     ['외출', cnt((p) => p.status === '외출')],
+    ['귀가', done],
   ].map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join('');
 }
 // 정렬 버튼: 같은 버튼을 다시 누르면 기본 정렬로 (PC마다 기억)
