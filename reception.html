@@ -120,10 +120,23 @@
     .grid .c-when, .lhead .c-el, .lhead .c-when, .lhead .c-ack { display: none; }
     .grid .c-ack { justify-self: end; }
   }
+
+  /* 위쪽(헤더·통화요청·입력·상태 버튼·현황) 고정, 아래 환자 목록만 스크롤 — 창 높이가 충분할 때만 */
+  @media (min-height: 600px) {
+    html, body { height: 100%; overflow: hidden; }
+    .wrap { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding-bottom: 58px; }
+    .topfix { flex: none; position: relative; z-index: 5; }
+    .topfix #phoneCalls { max-height: 42vh; overflow-y: auto; }
+    .topfix #callBanner { max-height: 24vh; overflow-y: auto; }
+    .listcard { flex: 1 1 auto; min-height: 140px; display: flex; flex-direction: column; margin-bottom: 0; }
+    .listcard .lhead, .listcard .listfoot { flex: none; }
+    .listcard #list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 3px 3px 6px; margin: 0 -3px; }
+  }
 </style>
 </head>
 <body class="light">
 <div class="wrap">
+ <div class="topfix">
   <div class="top">
     <h1><img class="logo" src="/icons/icon-64.png" alt="BAEKSAN">BS 보호자 모니터 (리셉션)</h1>
     <div class="sp"></div>
@@ -158,7 +171,8 @@
   </div>
 
   <div id="summary" class="summary"></div>
-  <div class="card">
+ </div>
+  <div class="card listcard">
     <div class="lhead grid">
       <div>이름</div><div>상태</div><div class="c-el">경과 시간</div><div class="c-ack">의국 확인</div><div class="c-when" style="text-align:right">내원 시각</div>
     </div>
