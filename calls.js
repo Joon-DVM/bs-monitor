@@ -132,12 +132,19 @@ export function setupCalls({ store, mount }) {
   // 잠깐 끊긴 것(와이파이·Firebase 재연결 'disconnect' 등)은 표시하지 않고 다시 시도.
   // 연속 3번(약 30초) 실패해야 오류 표시, 다른 PC가 확인을 맡고 있거나 한 번이라도 성공하면 오류 지움
   let failCount = 0;
+  // 진료 시간(SETTINGS.flowBusyHours)에는 flowPollSec(30초), 그 밖에는 flowPollOffSec(5분) 간격 (12-18)
+  const flowPollMs = () => {
+    const [a, b] = (SETTINGS.flowBusyHours || ['08:30', '21:00']).map((t) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); });
+    const d = new Date(), mins = d.getHours() * 60 + d.getMinutes();
+    const busy = a <= b ? mins >= a && mins < b : mins >= a || mins < b;
+    return (busy ? SETTINGS.flowPollSec || 30 : SETTINGS.flowPollOffSec || 300) * 1000;
+  };
   const setErr = (msg) => { if (msg !== syncError) { syncError = msg; render(); } };
   const friendly = (m) => (/disconnect|network|failed to fetch|load failed|timeout|offline/i.test(m) ? '인터넷/서버 연결이 잠시 끊겼습니다 (자동 재시도 중)' : m);
   async function sync(force = false) {
     if (store.mode !== 'firebase') return;
     try {
-      if (!force && !(await store.tryLease(FLOW_LEASE, (SETTINGS.flowPollSec || 30) * 1000 - 2000))) { failCount = 0; setErr(''); return; }
+      if (!force && !(await store.tryLease(FLOW_LEASE, flowPollMs() - 2000))) { failCount = 0; setErr(''); return; }
       if (first) return;   // 기존 요청 목록을 받기 전에는 같은 보호자 확인을 못 하므로 기다림
       const { messages } = await api('/api/flow-messages');
       for (const msg of messages) {

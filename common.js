@@ -885,18 +885,24 @@ export function badgeStyle(s) {
 }
 
 // 새로고침 버튼 + 새 버전 감지
-// 3분마다 화면 파일을 확인해서 바뀌었으면 버튼을 주황색 "새 버전 · 새로고침"으로 바꿈 (자동으로 새로고침하지는 않음)
+// 5분마다(창을 다시 볼 때도) 배포 때 만들어지는 /version.json 하나만 확인 → 바뀌었으면 버튼을 주황색으로 바꾸고 자동 새로고침
+// (12-18 Vercel 호출 줄이기: 예전엔 1분마다 화면 파일 5개를 받아 화면 하나당 시간당 300번 → 지금 12번)
+// version.json 이 없으면(배포 설정이 안 먹은 경우) 예전처럼 화면 파일을 비교 (간격은 같이 5분)
 export function setupRefresh(btn) {
   if (!btn) return;
   btn.onclick = () => location.reload();
+  const CHECK_MS = 5 * 60 * 1000;
   const files = [location.pathname, '/common.js', '/config.js', '/style.css', '/calls.js'];
+  const get = (f) => fetch(f, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null));
   const snap = async () => {
     try {
-      const texts = await Promise.all(files.map((f) => fetch(f, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''))));
+      const v = await get('/version.json');
+      if (v && /"v"\s*:\s*"[^"]+"/.test(v)) return 'v:' + v.trim();
+      const texts = await Promise.all(files.map((f) => get(f).then((t) => t || '')));
       return texts.join('\u0000');
     } catch { return null; }
   };
-  let base = null, pending = false, lastInput = 0;
+  let base = null, pending = false, lastInput = 0, lastCheck = Date.now();
   ['keydown', 'pointerdown', 'input'].forEach((ev) => document.addEventListener(ev, () => { lastInput = Date.now(); }, true));
   // 입력 중이거나 확인 창·통화 완료 칸이 열려 있으면 끝날 때까지 기다렸다가 새로고침
   const busy = () => {
@@ -910,9 +916,9 @@ export function setupRefresh(btn) {
     toast('새 버전으로 업데이트합니다…', { ms: 2000 });
     setTimeout(() => location.reload(), 1500);
   };
-  snap().then((t) => { base = t; });
-  setInterval(async () => {
+  const check = async () => {
     if (pending) return;
+    lastCheck = Date.now();
     if (base == null) { base = await snap(); return; }
     const now = await snap();
     if (now != null && now !== base) {
@@ -922,7 +928,13 @@ export function setupRefresh(btn) {
       btn.title = '프로그램이 수정되었습니다. 입력 중이 아니면 자동으로 새로 불러옵니다.';
       tryReload();
     }
-  }, 60 * 1000);
+  };
+  snap().then((t) => { base = t; });
+  // 화면이 가려져 있으면(다른 창·최소화·절전) 확인하지 않고, 다시 보일 때 1분 이상 지났으면 바로 확인
+  setInterval(() => { if (document.visibilityState !== 'hidden') check(); }, CHECK_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastCheck > 60 * 1000) check();
+  });
 }
 
 // 확인 창 (화면 안에 띄움). 확인 → true, 취소/바깥 클릭/Esc → false
