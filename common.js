@@ -885,13 +885,14 @@ export function badgeStyle(s) {
 }
 
 // 새로고침 버튼 + 새 버전 감지
-// 1시간마다(창을 다시 볼 때 1시간이 지났으면 그때) 배포 때 만들어지는 /version.json 하나만 확인 → 바뀌었으면 버튼을 주황색으로 바꾸고 자동 새로고침
-// (12-18 Vercel 호출 줄이기: 예전엔 1분마다 화면 파일 5개를 받아 화면 하나당 시간당 300번 → 지금 1번, 12-18 간격 5분 → 1시간)
-// version.json 이 없으면(배포 설정이 안 먹은 경우) 예전처럼 화면 파일을 비교 (간격은 같이 1시간)
+// 하루 한 번, 점심시간(config.js updateCheckAt, 기본 13:00)에 배포 때 만들어지는 /version.json 하나만 확인
+// → 바뀌었으면 버튼을 주황색으로 바꾸고 자동 새로고침. 그 시각에 꺼져 있던 PC는 그날 처음 켜진 뒤 확인
+// (12-18 Vercel 호출 줄이기: 예전엔 1분마다 화면 파일 5개 = 화면 하나당 하루 7,200번 → 지금 하루 2번(켤 때 + 점심))
+// version.json 이 없으면(배포 설정이 안 먹은 경우) 예전처럼 화면 파일을 비교
 export function setupRefresh(btn) {
   if (!btn) return;
   btn.onclick = () => location.reload();
-  const CHECK_MS = 60 * 60 * 1000;
+  const [ch, cm] = String(SETTINGS.updateCheckAt || '13:00').split(':').map(Number);
   const files = [location.pathname, '/common.js', '/config.js', '/style.css', '/calls.js'];
   const get = (f) => fetch(f, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null));
   const snap = async () => {
@@ -902,7 +903,7 @@ export function setupRefresh(btn) {
       return texts.join('\u0000');
     } catch { return null; }
   };
-  let base = null, pending = false, lastInput = 0, lastCheck = Date.now();
+  let base = null, pending = false, lastInput = 0;
   ['keydown', 'pointerdown', 'input'].forEach((ev) => document.addEventListener(ev, () => { lastInput = Date.now(); }, true));
   // 입력 중이거나 확인 창·통화 완료 칸이 열려 있으면 끝날 때까지 기다렸다가 새로고침
   const busy = () => {
@@ -918,7 +919,6 @@ export function setupRefresh(btn) {
   };
   const check = async () => {
     if (pending) return;
-    lastCheck = Date.now();
     if (base == null) { base = await snap(); return; }
     const now = await snap();
     if (now != null && now !== base) {
@@ -929,12 +929,16 @@ export function setupRefresh(btn) {
       tryReload();
     }
   };
-  snap().then((t) => { base = t; });
-  // 화면이 가려져 있으면(다른 창·최소화·절전) 확인하지 않고, 다시 보일 때 1시간이 지났으면 바로 확인
-  setInterval(() => { if (document.visibilityState !== 'hidden') check(); }, CHECK_MS);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - lastCheck >= CHECK_MS) check();
-  });
+  // 오늘 확인 시각(점심)이 지났고 오늘 아직 확인 안 했으면 확인. 시계만 1분마다 보고, 서버에는 하루 한 번만 물어봄
+  const dueAt = () => { const t = new Date(); t.setHours(ch || 0, cm || 0, 0, 0); return t.getTime(); };
+  let checkedDay = '';
+  snap().then((t) => { base = t; if (Date.now() >= dueAt()) checkedDay = new Date().toDateString(); });
+  setInterval(() => {
+    const day = new Date().toDateString();
+    if (checkedDay === day || Date.now() < dueAt()) return;
+    checkedDay = day;
+    check();
+  }, 60 * 1000);
 }
 
 // 확인 창 (화면 안에 띄움). 확인 → true, 취소/바깥 클릭/Esc → false
